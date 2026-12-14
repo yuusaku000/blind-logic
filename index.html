@@ -1,0 +1,1239 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ブラインド・ロジック</title>
+<meta name="claude:search" content="2人対戦の推理カードゲーム。手札の論理ゲートカード（AND・OR・XOR など）で回路を組み、相手が隠した0と1のビット列を当てる。回路の答えは自分の秘密にも通されて相手に見えるので、情報を引き出しつつ漏らさない読み合いになる。暗い基板の上に光るランプで表示する、マスターマインド風の論理パズル。">
+<style>
+:root{
+  --bg:#0a100e; --panel:#121b18; --panel2:#17231f; --line:#24423a; --copper:#c98b4f;
+  --on:#ffbf4a; --off:#2a3531; --text:#e4ede8; --dim:#8ea39b;
+  --me:#56d6c4; --opp:#ff7a93; --warn:#ffb36b; --bad:#ff6b6b; --good:#7ee08a;
+  --r:12px;
+  --font:"BIZ UDPGothic","Yu Gothic UI","Meiryo","Hiragino Sans",sans-serif;
+  --mono:"BIZ UDGothic","Consolas","Menlo",monospace;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{
+  background:var(--bg); color:var(--text); font-family:var(--font); font-size:16px; line-height:1.5;
+  background-image:
+    linear-gradient(rgba(201,139,79,.05) 1px,transparent 1px),
+    linear-gradient(90deg,rgba(201,139,79,.05) 1px,transparent 1px);
+  background-size:32px 32px;
+}
+.hidden{display:none!important}
+h1,h2,h3{margin:0 0 .4em;font-weight:700}
+h3{font-size:16px;color:var(--dim)}
+.dim{color:var(--dim)}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:14px}
+.row{display:flex;gap:10px;align-items:center;justify-content:center;flex-wrap:wrap}
+
+/* ボタン */
+.btn{
+  font:inherit;font-weight:700;color:var(--text);background:var(--panel2);
+  border:2px solid var(--line);border-radius:10px;padding:10px 18px;min-height:48px;min-width:48px;
+  cursor:pointer;white-space:nowrap;transition:transform .08s,border-color .12s,background .12s;
+}
+.btn:hover:not(:disabled){border-color:var(--copper)}
+.btn:active:not(:disabled){transform:scale(.96)}
+.btn:focus-visible,.card:focus-visible,.slot:focus-visible,.gate:focus-visible,.leaf:focus-visible,.lampbtn:focus-visible,.seg button:focus-visible{outline:3px solid var(--me);outline-offset:2px}
+.btn:disabled{opacity:.4;cursor:not-allowed}
+.btn.primary{background:var(--copper);border-color:var(--copper);color:#1a1008}
+.btn.primary:hover:not(:disabled){background:#dca066}
+.btn.warn{border-color:var(--opp);color:var(--opp)}
+.btn.ghost{background:transparent;border-color:transparent;color:var(--dim)}
+.btn.ghost:hover{color:var(--text)}
+.btn.big{font-size:20px;padding:14px 26px;min-width:260px}
+.btn.small{min-height:40px;padding:6px 12px}
+
+/* ランプ */
+.lamp{
+  display:inline-grid;place-items:center;width:34px;height:34px;border-radius:50%;
+  font-family:var(--mono);font-weight:700;font-size:15px;flex:none;
+}
+.lamp.on{background:radial-gradient(circle at 40% 35%,#fff3cf,var(--on) 55%,#c47c12);color:#3a2300;box-shadow:0 0 14px rgba(255,191,74,.7)}
+.lamp.off{background:var(--off);border:2px solid #4a5a54;color:#8fa39a}
+.lamp.unk{border:2px dashed #5d6f68;color:var(--dim)}
+.lamp.sm{width:22px;height:22px;font-size:12px}
+.lamp.lg{width:54px;height:54px;font-size:22px}
+.lamp.flash{animation:flash .5s ease-out 2}
+@keyframes flash{0%{transform:scale(1.4);filter:brightness(1.8)}100%{transform:scale(1)}}
+.bits{display:flex;gap:8px;justify-content:center}
+.bit{display:flex;flex-direction:column;align-items:center;gap:2px}
+.bit i{font-style:normal;font-family:var(--mono);font-size:13px;color:var(--dim)}
+.lampbtn{background:none;border:none;padding:4px;cursor:pointer;border-radius:50%}
+.lampbtn:hover .lamp{transform:scale(1.08)}
+
+/* 画面共通 */
+.screen{min-height:100vh}
+.center-col{max-width:640px;margin:0 auto;padding:48px 20px;display:flex;flex-direction:column;gap:18px;align-items:center;text-align:center}
+
+/* タイトル */
+.title-wrap{max-width:920px;margin:0 auto;padding:40px 20px;display:grid;grid-template-columns:1.2fr 1fr;gap:28px;align-items:start}
+.logo{grid-column:1/-1;text-align:center}
+.logo h1{font-size:44px;letter-spacing:.08em;margin:8px 0}
+.logo .sub{color:var(--dim);margin:0}
+.logo .sub b{color:var(--on)}
+.logo-bits{display:flex;gap:10px;justify-content:center}
+.menu{display:flex;flex-direction:column;gap:14px;align-items:center}
+.join input{
+  font:inherit;font-family:var(--mono);font-size:20px;letter-spacing:.2em;text-transform:uppercase;
+  width:150px;min-height:48px;padding:6px 12px;border-radius:10px;border:2px solid var(--line);
+  background:#0d1513;color:var(--text);text-align:center
+}
+.join input:focus{outline:none;border-color:var(--me)}
+.settings .set{display:flex;justify-content:space-between;align-items:center;gap:10px;margin:10px 0;flex-wrap:wrap}
+.seg{display:flex;border:2px solid var(--line);border-radius:10px;overflow:hidden}
+.seg button{font:inherit;background:transparent;color:var(--dim);border:none;padding:8px 12px;min-height:44px;min-width:44px;cursor:pointer;white-space:nowrap}
+.seg button+button{border-left:1px solid var(--line)}
+.seg button.sel{background:var(--copper);color:#1a1008;font-weight:700}
+.note{font-size:14px;color:var(--dim);margin:8px 0 0}
+@media(max-width:760px){.title-wrap{grid-template-columns:1fr}.logo h1{font-size:32px}}
+
+/* ロビー */
+.code{font-family:var(--mono);font-size:56px;letter-spacing:.25em;color:var(--on);text-shadow:0 0 18px rgba(255,191,74,.5);min-height:80px}
+
+/* 対戦画面 */
+#scr-game{display:grid;grid-template-rows:auto 1fr auto;height:100vh}
+.hud{display:grid;grid-template-columns:1fr auto 1fr;gap:12px;align-items:center;padding:10px 12px}
+.pl{background:var(--panel);border:2px solid var(--line);border-radius:var(--r);padding:8px 12px;display:flex;flex-direction:column;align-items:center;gap:4px}
+.pl.me{border-color:rgba(86,214,196,.5)}
+.pl.opp{border-color:rgba(255,122,147,.5)}
+.pl.turnnow{box-shadow:0 0 0 3px currentColor}
+.pl.me.turnnow{color:var(--me)} .pl.opp.turnnow{color:var(--opp)}
+.pl-name{font-weight:700}
+.pl.me .pl-name{color:var(--me)} .pl.opp .pl-name{color:var(--opp)}
+.pl-sub{font-size:14px;color:var(--dim);min-height:21px}
+.turn{font-weight:700;font-size:18px;padding:8px 16px;border-radius:999px;border:2px solid var(--line);background:var(--panel);text-align:center;white-space:nowrap}
+.turn.me{color:var(--me);border-color:var(--me)} .turn.opp{color:var(--opp);border-color:var(--opp)}
+.dots::after{content:"";animation:dots 1.2s steps(4) infinite}
+@keyframes dots{0%{content:""}25%{content:"・"}50%{content:"・・"}75%{content:"・・・"}}
+
+.field{display:grid;grid-template-columns:1fr 330px;gap:12px;min-height:0;padding:0 12px}
+.board{overflow:auto;display:flex;flex-direction:column;gap:12px}
+.board>*{flex-shrink:0}
+.board-head{display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap}
+.board-head h2{font-size:20px;margin:0}
+.side{display:flex;flex-direction:column;gap:12px;min-height:0}
+.log-panel{flex:1;overflow:auto;min-height:140px}
+#log{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+#log li{background:var(--panel2);border-left:4px solid var(--line);border-radius:6px;padding:6px 8px;font-size:14px}
+#log li.me{border-left-color:var(--me)} #log li.opp{border-left-color:var(--opp)}
+#log code{font-family:var(--mono);font-size:13px;color:var(--text);word-break:break-word}
+#log .res{display:flex;gap:12px;align-items:center;margin-top:4px;color:var(--dim)}
+#log .res span{display:flex;gap:4px;align-items:center}
+.who-me{color:var(--me);font-weight:700} .who-opp{color:var(--opp);font-weight:700}
+.cand-list{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.cand-list button{font-family:var(--mono);font-size:14px;background:var(--panel2);color:var(--on);border:1px solid var(--line);border-radius:6px;padding:6px 8px;cursor:pointer;min-height:36px}
+.cand-list button:hover{border-color:var(--on)}
+.big-num{font-family:var(--mono);font-size:28px;color:var(--on);font-weight:700}
+
+/* 回路の木（出力が上、入力が下） */
+.tree-wrap{overflow-x:auto;padding:8px 4px 4px;display:flex;justify-content:center}
+.node{display:flex;flex-direction:column;align-items:center;position:relative}
+.kids{display:flex;position:relative;padding-top:18px}
+.kids::before{content:"";position:absolute;top:0;left:50%;height:18px;border-left:3px solid var(--copper)}
+.kids>.node{padding:18px 8px 0}
+.kids>.node::before{content:"";position:absolute;top:0;left:50%;height:18px;border-left:3px solid var(--copper)}
+.kids>.node::after{content:"";position:absolute;top:0;left:0;right:0;border-top:3px solid var(--copper)}
+.kids>.node:first-child::after{left:50%}
+.kids>.node:last-child::after{right:50%}
+.kids>.node:only-child::after{display:none}
+.kids>.node.on::before{border-color:var(--on);box-shadow:0 0 8px var(--on)}
+.outbox{display:flex;gap:8px;align-items:center;padding:6px 12px;border:2px solid var(--copper);border-radius:10px;background:#1c140c;font-weight:700}
+.gate{
+  font:inherit;font-family:var(--mono);font-weight:700;font-size:16px;color:var(--text);
+  display:flex;gap:8px;align-items:center;justify-content:center;
+  min-width:96px;min-height:48px;padding:6px 12px;border-radius:10px;border:2px solid var(--copper);background:var(--panel2);cursor:default
+}
+.leaf{
+  font:inherit;font-family:var(--mono);font-weight:700;font-size:18px;color:var(--text);
+  display:flex;gap:4px;align-items:center;justify-content:center;
+  min-width:48px;min-height:48px;padding:4px 10px;border-radius:24px;border:2px solid #5c7a70;background:#0f1916;cursor:default
+}
+.leaf small{font-size:12px;color:var(--dim)}
+.slot{
+  font:inherit;font-size:22px;color:var(--dim);min-width:56px;min-height:48px;border-radius:10px;
+  border:2px dashed #5d6f68;background:transparent;cursor:pointer
+}
+.slot.active{border-color:var(--on);color:var(--on);animation:pulse 1.2s ease-in-out infinite}
+@keyframes pulse{50%{box-shadow:0 0 12px rgba(255,191,74,.6)}}
+.editing .gate,.editing .leaf{cursor:pointer}
+.editing .gate:hover,.editing .leaf:hover{border-color:var(--bad);text-decoration:line-through}
+.inputs{display:flex;gap:8px;align-items:center;justify-content:center;flex-wrap:wrap}
+.inputs .btn{font-family:var(--mono);font-size:18px;min-width:56px}
+.inputs .btn small{display:block;font-size:11px;color:var(--dim);font-weight:400}
+.preview{background:#0d1513;border:1px solid var(--line);border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:6px}
+.preview .expr{font-family:var(--mono);font-size:16px;word-break:break-word}
+.preview .line{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.preview .warnline{color:var(--warn)}
+.results{display:flex;gap:28px;justify-content:center;flex-wrap:wrap}
+.results .r{display:flex;flex-direction:column;align-items:center;gap:6px}
+.results .r b{font-size:15px}
+.waiting{color:var(--dim);text-align:center;padding:30px 0}
+
+/* 手札 */
+.dock{display:flex;gap:12px;align-items:stretch;justify-content:space-between;padding:10px 12px;flex-wrap:wrap}
+.hand-wrap{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.hand{display:flex;gap:8px;flex-wrap:wrap}
+.card{
+  font:inherit;color:var(--text);width:96px;min-height:112px;padding:8px 6px;border-radius:10px;
+  border:2px solid var(--copper);background:linear-gradient(180deg,#1f2a24,#121b18);cursor:pointer;
+  display:flex;flex-direction:column;align-items:center;gap:6px;transition:transform .1s,opacity .1s
+}
+.card:hover:not(:disabled){transform:translateY(-4px)}
+.card:disabled{cursor:not-allowed;opacity:.45}
+.card.used{opacity:.25;transform:translateY(6px)}
+.cname{font-family:var(--mono);font-weight:700;font-size:17px}
+.tt{display:grid;grid-template-columns:auto auto;gap:2px 6px;font-family:var(--mono);font-size:11px;color:var(--dim);align-items:center}
+.tt .lamp{width:14px;height:14px;font-size:9px}
+.deckinfo{font-size:13px;color:var(--dim);text-align:center}
+.actions{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.quit{position:fixed;top:8px;left:8px;z-index:5}
+
+/* モーダル・お知らせ */
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.6);display:grid;place-items:center;z-index:20;padding:16px}
+.modal-box{background:var(--panel);border:2px solid var(--copper);border-radius:16px;padding:22px;max-width:620px;width:100%;max-height:90vh;overflow:auto;animation:pop .2s ease-out}
+@keyframes pop{from{transform:scale(.94);opacity:0}}
+.modal-box h2{font-size:24px}
+.modal-box p,.modal-box li{line-height:1.7}
+.modal-box .row{margin-top:16px}
+/* ラウンド結果・提出状況 */
+.st{font-size:12px;font-weight:400;margin-left:8px;padding:1px 8px;border-radius:999px;border:1px solid var(--line);color:var(--dim);white-space:nowrap}
+.st.ok{color:var(--good);border-color:var(--good)}
+.round-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px}
+.entry{background:#0d1513;border:1px solid var(--line);border-left:5px solid var(--line);border-radius:10px;padding:10px;display:flex;flex-direction:column;gap:8px;align-items:center}
+.entry.me{border-left-color:var(--me)} .entry.opp{border-left-color:var(--opp)}
+.entry .expr{font-family:var(--mono)}
+.waiting code{font-family:var(--mono);color:var(--on)}
+/* 遊び方 */
+.modal-box.wide{max-width:780px}
+.g-top{display:flex;justify-content:space-between;align-items:center;margin-bottom:4px}
+.g-step{font-family:var(--mono);color:var(--copper);font-size:14px}
+.g-body{min-height:320px;display:flex;flex-direction:column;gap:12px}
+.g-body p{margin:0}
+.g-nav{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:18px}
+.g-dots{display:flex;gap:4px}
+.g-dot{width:28px;height:28px;padding:0;border:none;background:transparent;cursor:pointer;display:grid;place-items:center}
+.g-dot::before{content:"";width:12px;height:12px;border-radius:50%;border:2px solid var(--copper)}
+.g-dot.on::before{background:var(--copper)}
+.g-fig{background:#0d1513;border:1px solid var(--line);border-radius:12px;padding:14px;display:flex;gap:18px;justify-content:center;align-items:center;flex-wrap:wrap}
+.g-cap{font-size:14px;color:var(--dim);text-align:center}
+.g-steps{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.g-steps>div{background:#0d1513;border:1px solid var(--line);border-radius:12px;padding:10px;display:flex;flex-direction:column;align-items:center;gap:6px}
+.g-steps .tree-wrap{flex:1;align-items:center}
+.g-num{display:inline-grid;place-items:center;width:30px;height:30px;border-radius:50%;background:var(--copper);color:#1a1008;font-weight:700}
+.g-two{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.g-opt{background:#0d1513;border:2px solid var(--line);border-radius:12px;padding:14px;text-align:center}
+.g-opt .ic{font-size:44px;line-height:1.2}
+.g-gates{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:8px}
+.g-gate{display:flex;gap:8px;align-items:center;background:#0d1513;border:1px solid var(--line);border-radius:10px;padding:8px 10px;font-size:15px}
+.g-gate b{font-family:var(--mono);color:var(--on);min-width:50px}
+.g-bar{display:flex;height:30px;border-radius:8px;overflow:hidden;font-size:13px;font-weight:700}
+.g-bar span{display:grid;place-items:center;white-space:nowrap;overflow:hidden}
+.g-bar .b1{background:var(--on);color:#3a2300}
+.g-bar .b0{background:var(--off);color:var(--text)}
+.g-arrow{font-size:24px;font-weight:700;color:var(--copper)}
+.g-say{background:var(--panel2);border-left:4px solid var(--copper);border-radius:8px;padding:10px 12px;line-height:1.7}
+.g-say.me{border-left-color:var(--me)} .g-say.opp{border-left-color:var(--opp)}
+.g-body code{font-family:var(--mono);color:var(--on);background:#0d1513;padding:1px 6px;border-radius:4px}
+@media(max-width:560px){.g-steps,.g-two{grid-template-columns:1fr}.g-body{min-height:0}.modal-box{padding:16px}}
+.gtable{border-collapse:collapse;font-family:var(--mono);font-size:14px;margin:8px 0}
+.gtable td,.gtable th{border:1px solid var(--line);padding:4px 8px;text-align:center}
+#toast{position:fixed;left:50%;top:18%;transform:translateX(-50%);z-index:30;pointer-events:none;
+  background:var(--panel);border:2px solid var(--copper);border-radius:12px;padding:12px 22px;font-weight:700;font-size:20px;
+  opacity:0;transition:opacity .25s}
+#toast.show{opacity:1}
+
+@media(max-width:860px){
+  #scr-game{height:auto;min-height:100vh}
+  .field{grid-template-columns:1fr}
+  .hud{grid-template-columns:1fr 1fr}
+  .turn{grid-column:1/-1;order:-1}
+  .hud{padding-top:56px}
+  .card{width:80px;min-height:100px}
+  .btn.big{min-width:220px}
+}
+@media(max-width:560px){
+  .hud{gap:8px;padding:56px 8px 8px}
+  .pl{padding:6px;min-width:0}
+  .hud .bits{gap:4px;flex-wrap:wrap}
+  .hud .lamp{width:24px;height:24px;font-size:12px}
+  .pl-sub{font-size:12px}
+  .turn{font-size:16px;white-space:normal}
+  .field{padding:0 8px}
+  .card{width:72px;min-height:96px}
+  .results .lamp.lg{width:44px;height:44px;font-size:18px}
+  .code{font-size:40px}
+}
+.pl{min-width:0}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<!-- タイトル -->
+<section id="scr-title" class="screen">
+  <div class="title-wrap">
+    <div class="logo">
+      <div class="logo-bits" id="logo-bits"></div>
+      <h1>ブラインド・ロジック</h1>
+      <p class="sub">回路で問いかけ、相手の秘密を暴け。<br>ただし――<b>その問いは、あなたの秘密も照らす。</b></p>
+    </div>
+    <div class="menu">
+      <button class="btn big primary" id="b-cpu">CPUと対戦</button>
+      <button class="btn big" id="b-host">部屋を作る（オンライン）</button>
+      <div class="row join">
+        <input id="in-code" maxlength="5" placeholder="コード" autocomplete="off" aria-label="部屋コード">
+        <button class="btn" id="b-join">部屋に入る</button>
+      </div>
+      <button class="btn" id="b-rules">📖 遊び方（はじめての方へ）</button>
+    </div>
+    <div class="settings panel">
+      <h3>設定</h3>
+      <div class="set"><span>秘密のビット数</span><div class="seg" data-key="N"></div></div>
+      <div class="set"><span>CPUの強さ</span><div class="seg" data-key="level"></div></div>
+      <div class="set"><span>ヒント表示</span><div class="seg" data-key="hint"></div></div>
+      <div class="set"><span>効果音</span><div class="seg" data-key="sound"></div></div>
+      <p class="note">ヒント表示：「候補数」＝まだありえる秘密の数だけ表示。「くわしく」＝候補の一覧と、回路を送ったときの効果も表示。<br>オンライン対戦では、部屋を作った人のビット数が使われます。</p>
+    </div>
+  </div>
+</section>
+
+<!-- ロビー -->
+<section id="scr-lobby" class="screen hidden">
+  <div class="center-col">
+    <h2>オンライン対戦</h2>
+    <div id="lobby-code" class="code"></div>
+    <p id="lobby-msg"></p>
+    <button class="btn" id="b-copy">コードをコピー</button>
+    <button class="btn ghost" id="b-lobby-back">やめる</button>
+  </div>
+</section>
+
+<!-- 秘密を決める -->
+<section id="scr-secret" class="screen hidden">
+  <div class="center-col">
+    <h2>あなたの秘密を決める</h2>
+    <p class="dim">ランプを押すと 0 / 1 が切り替わります。相手には見えません。</p>
+    <div id="secret-lamps" class="bits"></div>
+    <div class="row">
+      <button class="btn" id="b-rand">ランダム</button>
+      <button class="btn primary" id="b-secret-ok">これで決定</button>
+    </div>
+    <p id="secret-status" class="dim"></p>
+    <button class="btn ghost" id="b-secret-back">タイトルへ</button>
+  </div>
+</section>
+
+<!-- 対戦 -->
+<section id="scr-game" class="screen hidden">
+  <header class="hud">
+    <div class="pl opp" id="pl-opp"><div class="pl-name" id="opp-name">相手</div><div class="bits" id="opp-lamps"></div><div class="pl-sub" id="opp-sub"></div></div>
+    <div class="turn" id="turn"></div>
+    <div class="pl me" id="pl-me"><div class="pl-name" id="me-name">あなた</div><div class="bits" id="me-lamps"></div><div class="pl-sub" id="me-sub"></div></div>
+  </header>
+  <main class="field">
+    <div class="board panel" id="board"></div>
+    <aside class="side">
+      <div class="panel" id="cands"></div>
+      <div class="panel log-panel"><h3>履歴（新しい順）</h3><ol id="log"></ol></div>
+    </aside>
+  </main>
+  <footer class="dock">
+    <div class="hand-wrap">
+      <div class="hand" id="hand"></div>
+      <div class="deckinfo" id="deckinfo"></div>
+    </div>
+    <div class="actions">
+      <button class="btn" id="b-clear">クリア</button>
+      <button class="btn primary" id="b-send">回路を送る</button>
+      <button class="btn warn" id="b-guess">答える</button>
+    </div>
+  </footer>
+  <button class="btn ghost small quit" id="b-quit" aria-label="メニュー">≡ メニュー</button>
+</section>
+
+<div id="modal" class="modal hidden"><div class="modal-box" id="modal-box" role="dialog" aria-modal="true"></div></div>
+<div id="toast"></div>
+
+<script>
+// ===================== CORE-START（画面に依存しない計算部分） =====================
+const GATES = {
+  AND:  {n:2, f:(a,b)=>a&b},
+  OR:   {n:2, f:(a,b)=>a|b},
+  XOR:  {n:2, f:(a,b)=>a^b},
+  NAND: {n:2, f:(a,b)=>1-(a&b)},
+  NOR:  {n:2, f:(a,b)=>1-(a|b)},
+  XNOR: {n:2, f:(a,b)=>1-(a^b)},
+  NOT:  {n:1, f:(a)=>1-a},
+};
+const DECK_RECIPE = {AND:4, OR:4, XOR:3, XNOR:2, NAND:3, NOR:3, NOT:3};
+const VARS = 'ABCDEF';
+const HAND = 5;   // 手札の枚数
+const MAXG = 3;   // 1つの回路に使えるゲートの数
+
+function isGate(g){ return Object.prototype.hasOwnProperty.call(GATES, g); }
+function bitOf(s,k,N){ return (s>>(N-1-k))&1; }
+function bitsStr(s,N){ let o=''; for(let k=0;k<N;k++) o+=bitOf(s,k,N); return o; }
+function evalNode(n,s,N){
+  if(n.t==='var') return bitOf(s,n.v,N);
+  if(n.t==='gate'){
+    const g=GATES[n.g];
+    return g.n===1 ? g.f(evalNode(n.c[0],s,N)) : g.f(evalNode(n.c[0],s,N), evalNode(n.c[1],s,N));
+  }
+  return null;
+}
+function isComplete(n){ if(n.t==='empty') return false; if(n.t==='var') return true; return n.c.every(isComplete); }
+function countGates(n){ return n.t==='gate' ? 1+n.c.reduce((a,c)=>a+countGates(c),0) : 0; }
+function collectIds(n,out=[]){ if(n.t==='gate'){ if(n.id!=null) out.push(n.id); n.c.forEach(c=>collectIds(c,out)); } return out; }
+function cleanNode(n){
+  if(n.t==='var') return {t:'var', v:n.v};
+  if(n.t==='gate') return {t:'gate', g:n.g, c:n.c.map(cleanNode)};
+  return {t:'empty'};
+}
+function exprStr(n,top=true){
+  if(n.t==='empty') return '□';
+  if(n.t==='var') return VARS[n.v];
+  if(n.g==='NOT'){ const s='NOT '+exprStr(n.c[0],false); return top?s:'('+s+')'; }
+  const s=exprStr(n.c[0],false)+' '+n.g+' '+exprStr(n.c[1],false);
+  return top?s:'('+s+')';
+}
+function validNode(n,N,d=0){
+  if(!n||typeof n!=='object'||d>8) return false;
+  if(n.t==='var') return Number.isInteger(n.v)&&n.v>=0&&n.v<N;
+  if(n.t==='gate'){ if(!isGate(n.g)) return false; const g=GATES[n.g]; return Array.isArray(n.c)&&n.c.length===g.n&&n.c.every(c=>validNode(c,N,d+1)); }
+  return false;
+}
+// checks: [{c:回路, r:答え}]、excludes: はずれと分かった値
+function filterCands(N,checks,excludes){
+  const out=[];
+  for(let s=0;s<(1<<N);s++){
+    if(excludes.includes(s)) continue;
+    if(checks.every(q=>evalNode(q.c,s,N)===q.r)) out.push(s);
+  }
+  return out;
+}
+function splitInfo(c,cands,N){
+  let ones=0; for(const s of cands) ones+=evalNode(c,s,N);
+  const n=cands.length, p=n?ones/n:0;
+  const H=(p===0||p===1)?0:-(p*Math.log2(p)+(1-p)*Math.log2(1-p));
+  return {ones, zeros:n-ones, H};
+}
+// 自分の本当の秘密で答えが出たとき、相手から見た候補がどれだけ減るか（ビット）
+function leakOf(c,cands,secret,N){
+  const r=evalNode(c,secret,N); let k=0;
+  for(const s of cands) if(evalNode(c,s,N)===r) k++;
+  return k>0 ? Math.log2(cands.length/k) : 0;
+}
+function isConstant(c,N){ const v=evalNode(c,0,N); for(let s=1;s<(1<<N);s++) if(evalNode(c,s,N)!==v) return false; return true; }
+function shuffle(a,rng){ a=a.slice(); for(let i=a.length-1;i>0;i--){ const j=Math.floor(rng()*(i+1)); [a[i],a[j]]=[a[j],a[i]]; } return a; }
+function makeDeck(rng){ const d=[]; for(const g in DECK_RECIPE) for(let i=0;i<DECK_RECIPE[g];i++) d.push(g); return shuffle(d,rng); }
+// 手札からランダムに回路を作る（CPU用）
+function randomCircuit(hand,N,maxG,rng){
+  if(!hand.length) return null;
+  const k=1+Math.floor(rng()*Math.min(maxG,hand.length));
+  const cards=shuffle(hand,rng).slice(0,k);
+  function build(list){
+    if(!list.length) return {t:'var', v:Math.floor(rng()*N)};
+    const [h,...rest]=list;
+    if(GATES[h.g].n===1) return {t:'gate', g:h.g, id:h.id, c:[build(rest)]};
+    const cut=Math.floor(rng()*(rest.length+1));
+    return {t:'gate', g:h.g, id:h.id, c:[build(rest.slice(0,cut)), build(rest.slice(cut))]};
+  }
+  return build(cards);
+}
+// CPUの一手。candOpp=CPUが考える相手の秘密の候補、candMe=相手から見たCPUの秘密の候補
+function aiChoose({N,hand,secret,candOpp,candMe,level,rng,maxG}){
+  const pick=a=>a[Math.floor(rng()*a.length)];
+  if(candOpp.length===1) return {type:'guess', guess:candOpp[0]};
+  if(level==='easy'){
+    if(candOpp.length<=2 && rng()<0.7) return {type:'guess', guess:pick(candOpp)};
+  }else{
+    if(candOpp.length===2) return {type:'guess', guess:pick(candOpp)};
+    // 相手があと一手で当てそうなら、賭けに出る
+    if(candMe.length===1) return {type:'guess', guess:pick(candOpp)};
+    if(level==='hard' && candMe.length===2 && candOpp.length<=4) return {type:'guess', guess:pick(candOpp)};
+  }
+  const M={easy:20, normal:300, hard:1500}[level]||300;
+  const lam={easy:0, normal:0.6, hard:1.0}[level] ?? 0.6;
+  let best=null, bs=-1e9;
+  for(let i=0;i<M;i++){
+    const c=randomCircuit(hand,N,maxG,rng); if(!c) break;
+    const H=splitInfo(c,candOpp,N).H;
+    const L=leakOf(c,candMe,secret,N);
+    let sc=H-lam*L-0.03*countGates(c);
+    if(level==='easy') sc+=rng()*0.9;
+    if(sc>bs){ bs=sc; best=c; }
+  }
+  if(!best) return {type:'guess', guess:pick(candOpp)};
+  return {type:'query', circuit:best};
+}
+function hashStr(str){
+  let h1=0xdeadbeef, h2=0x41c6ce57;
+  for(let i=0;i<str.length;i++){ const ch=str.charCodeAt(i); h1=Math.imul(h1^ch,2654435761); h2=Math.imul(h2^ch,1597334677); }
+  h1=Math.imul(h1^(h1>>>16),2246822507)^Math.imul(h2^(h2>>>13),3266489909);
+  h2=Math.imul(h2^(h2>>>16),2246822507)^Math.imul(h1^(h1>>>13),3266489909);
+  return (4294967296*(2097151&h2)+(h1>>>0)).toString(36);
+}
+// ===================== CORE-END =====================
+
+const $=s=>document.querySelector(s);
+const PREFIX='blindlogic-v1-';
+const PEERJS_URL='https://cdn.jsdelivr.net/npm/peerjs@1.3.2/dist/peerjs.min.js';
+const LEVEL_NAME={easy:'やさしい', normal:'ふつう', hard:'つよい'};
+
+// ---------- 設定 ----------
+let S={N:4, level:'normal', hint:1, sound:true};
+try{ Object.assign(S, JSON.parse(localStorage.getItem('blindlogic-settings')||'{}')); }catch(e){}
+function saveS(){ try{ localStorage.setItem('blindlogic-settings', JSON.stringify(S)); }catch(e){} }
+const SEG_OPTS={
+  N:[[3,'3'],[4,'4'],[5,'5'],[6,'6']],
+  level:[['easy','やさしい'],['normal','ふつう'],['hard','つよい']],
+  hint:[[0,'なし'],[1,'候補数'],[2,'くわしく']],
+  sound:[[true,'オン'],[false,'オフ']],
+};
+function renderSettings(){
+  document.querySelectorAll('.seg').forEach(el=>{
+    const key=el.dataset.key;
+    el.innerHTML=SEG_OPTS[key].map(([v,l],i)=>`<button data-i="${i}" class="${S[key]===v?'sel':''}" aria-pressed="${S[key]===v}">${l}</button>`).join('');
+    el.onclick=e=>{ const b=e.target.closest('button'); if(!b) return; S[key]=SEG_OPTS[key][+b.dataset.i][0]; saveS(); SFX.click(); renderSettings(); };
+  });
+}
+
+// ---------- 効果音 ----------
+let AC=null;
+function beep(freq,dur=.08,type='square',vol=.05,delay=0){
+  if(!S.sound) return;
+  try{
+    AC=AC||new (window.AudioContext||window.webkitAudioContext)();
+    const t=AC.currentTime+delay, o=AC.createOscillator(), g=AC.createGain();
+    o.type=type; o.frequency.value=freq;
+    g.gain.setValueAtTime(vol,t); g.gain.exponentialRampToValueAtTime(.0001,t+dur);
+    o.connect(g).connect(AC.destination); o.start(t); o.stop(t+dur+.02);
+  }catch(e){}
+}
+const SFX={
+  click:()=>beep(660,.04,'square',.025),
+  place:()=>beep(440,.07,'triangle',.06),
+  remove:()=>beep(300,.06,'triangle',.05),
+  one:()=>{beep(660,.08,'sine',.07); beep(990,.14,'sine',.07,.08);},
+  zero:()=>{beep(330,.08,'sine',.07); beep(220,.14,'sine',.07,.08);},
+  turn:()=>beep(520,.07,'triangle',.04),
+  wrong:()=>beep(140,.3,'sawtooth',.035),
+  win:()=>[523,659,784,1047].forEach((f,i)=>beep(f,.2,'triangle',.07,i*.12)),
+  lose:()=>[392,330,262].forEach((f,i)=>beep(f,.25,'sine',.07,i*.16)),
+};
+
+// ---------- 表示の部品 ----------
+function lamp(v,cls=''){
+  if(v===1) return `<span class="lamp on ${cls}">1</span>`;
+  if(v===0) return `<span class="lamp off ${cls}">0</span>`;
+  return `<span class="lamp unk ${cls}">?</span>`;
+}
+function bitsHtml(s,N,{hide=false,btn=false,cls=''}={}){
+  let o='';
+  for(let k=0;k<N;k++){
+    const v=hide?null:bitOf(s,k,N);
+    const l=lamp(v,cls);
+    o+=`<span class="bit">${btn?`<button class="lampbtn" data-bit="${k}" aria-label="${VARS[k]}を切り替え">${l}</button>`:l}<i>${VARS[k]}</i></span>`;
+  }
+  return o;
+}
+function bitsText(s,N){ return bitsStr(s,N).split('').map((b,i)=>VARS[i]+'='+b).join(' '); }
+let toastTimer=null;
+function toast(msg,ms=1600){ const t=$('#toast'); t.textContent=msg; t.classList.add('show'); clearTimeout(toastTimer); toastTimer=setTimeout(()=>t.classList.remove('show'),ms); }
+let modalClosable=true;
+function openModal(html,closable=true){ $('#modal-box').className='modal-box'; $('#modal-box').innerHTML=html; $('#modal').classList.remove('hidden'); modalClosable=closable; const f=$('#modal-box').querySelector('button'); if(f) f.focus(); }
+function closeModal(){ $('#modal').classList.add('hidden'); }
+$('#modal').addEventListener('click',e=>{ if(e.target.id==='modal'&&modalClosable) closeModal(); });
+document.addEventListener('keydown',e=>{ if(e.key==='Escape'&&modalClosable&&!$('#modal').classList.contains('hidden')) closeModal(); });
+function show(id){ document.querySelectorAll('.screen').forEach(e=>e.classList.toggle('hidden', e.id!==id)); window.scrollTo(0,0); }
+
+// ---------- ゲームの状態 ----------
+let G=null;
+let cardSeq=1;
+function newGame(mode){
+  G={mode, N:S.N, hint:S.hint, mySecret:0, log:[], turn:null, over:false, pending:false,
+     build:{t:'empty'}, active:[], me:null, cpu:null, lastView:null,
+     myReady:false, oppReady:false, oppHash:null, salt:null, oppSecret:null, verified:null,
+     wantAgain:false, oppWantAgain:false, nextHostFirst:undefined, leaving:false, cpuTimer:null};
+}
+function newCards(){ const p={deck:makeDeck(Math.random).map(g=>({id:cardSeq++, g})), hand:[], discard:[]}; drawTo(p); return p; }
+function drawTo(p){
+  while(p.hand.length<HAND){
+    if(!p.deck.length){ if(!p.discard.length) break; p.deck=shuffle(p.discard,Math.random); p.discard=[]; }
+    p.hand.push(p.deck.pop());
+  }
+}
+function useCards(p,ids){ for(const id of ids){ const i=p.hand.findIndex(c=>c.id===id); if(i>=0) p.discard.push(...p.hand.splice(i,1)); } drawTo(p); }
+
+// 自分から見た「相手の秘密の候補」と、相手から見た「自分の秘密の候補」
+function candOpp(){
+  return filterCands(G.N, G.log.filter(e=>e.kind==='q').map(e=>({c:e.circuit, r:e.rOpp})),
+    G.log.filter(e=>e.kind==='g'&&e.by==='me'&&!e.ok).map(e=>e.guess));
+}
+function candMe(){
+  return filterCands(G.N, G.log.filter(e=>e.kind==='q').map(e=>({c:e.circuit, r:e.rMe})),
+    G.log.filter(e=>e.kind==='g'&&e.by==='opp'&&!e.ok).map(e=>e.guess));
+}
+function canAct(){ return !!(G && G.me && !G.over && !G.myAction && !G.viewRound); }
+function oppName(){ return G.mode==='cpu' ? `CPU（${LEVEL_NAME[G.cpu.level]}）` : '相手'; }
+
+// ---------- 回路の組み立て ----------
+function getAt(path){ let n=G.build; for(const i of path) n=n.c[i]; return n; }
+function setAt(path,node){
+  if(!path.length){ G.build=node; return; }
+  let n=G.build; for(let i=0;i<path.length-1;i++) n=n.c[path[i]];
+  n.c[path[path.length-1]]=node;
+}
+function firstEmpty(n,path=[]){
+  if(n.t==='empty') return path;
+  if(n.t==='gate') for(let i=0;i<n.c.length;i++){ const p=firstEmpty(n.c[i],[...path,i]); if(p) return p; }
+  return null;
+}
+function parsePath(p){ return p==='' ? [] : p.split('.').map(Number); }
+function samePath(a,b){ return a&&b&&a.length===b.length&&a.every((x,i)=>x===b[i]); }
+function placeNode(node){
+  if(!canAct()) return;
+  if(!G.active || getAt(G.active).t!=='empty'){ G.active=firstEmpty(G.build); }
+  if(!G.active){ toast('空いている「＋」がありません'); return; }
+  if(node.t==='gate' && countGates(G.build)>=MAXG){ toast(`ゲートは${MAXG}枚までです`); return; }
+  setAt(G.active,node);
+  G.active=firstEmpty(G.build);
+  SFX.place(); renderAll();
+}
+function placeCard(id){
+  const c=G.me.hand.find(c=>c.id===id); if(!c) return;
+  if(collectIds(G.build).includes(id)) return;
+  placeNode({t:'gate', g:c.g, id, c:Array.from({length:GATES[c.g].n},()=>({t:'empty'}))});
+}
+function removeAt(path){
+  if(!canAct()) return;
+  setAt(path,{t:'empty'}); G.active=path; SFX.remove(); renderAll();
+}
+
+// ---------- 対戦の流れ ----------
+function goSecret(){
+  G.mySecret=Math.floor(Math.random()*(1<<G.N));
+  G.myReady=false;
+  show('scr-secret'); renderSecret();
+}
+function renderSecret(){
+  const locked=G.myReady;
+  $('#secret-lamps').innerHTML=bitsHtml(G.mySecret,G.N,{btn:!locked,cls:'lg'});
+  $('#b-rand').disabled=locked; $('#b-secret-ok').disabled=locked;
+  let st='';
+  if(G.mode==='net'){
+    st = locked ? (G.oppReady?'はじめます…':'相手が秘密を決めるのを待っています…') : (G.oppReady?'相手はもう決めました。':'');
+    st += ` （ビット数：${G.N}）`;
+  }
+  $('#secret-status').textContent=st;
+}
+$('#secret-lamps').addEventListener('click',e=>{
+  const b=e.target.closest('[data-bit]'); if(!b||G.myReady) return;
+  G.mySecret^=1<<(G.N-1-(+b.dataset.bit)); SFX.click(); renderSecret();
+});
+$('#b-rand').onclick=()=>{ G.mySecret=Math.floor(Math.random()*(1<<G.N)); SFX.click(); renderSecret(); };
+$('#b-secret-ok').onclick=()=>{
+  SFX.place();
+  if(G.mode==='cpu'){
+    G.cpu.secret=Math.floor(Math.random()*(1<<G.N));
+    beginMatch();
+    return;
+  }
+  G.salt=Math.random().toString(36).slice(2)+Date.now().toString(36);
+  G.myReady=true;
+  net.send({type:'ready', h:hashStr(G.mySecret+':'+G.salt)});
+  renderSecret(); maybeStart();
+};
+$('#b-secret-back').onclick=()=>quitToTitle();
+
+// ラウンド制：2人が同時に「回路」か「答え」を提出し、そろったらいっせいに公開する
+function beginMatch(){
+  G.log=[]; G.over=false; G.oppSecret=null; G.verified=null; G.winner=null;
+  G.wantAgain=false; G.oppWantAgain=false;
+  G.me=newCards(); if(G.mode==='cpu') G.cpu.cards=newCards();
+  G.round=0; G.lastRound=null; G.viewRound=false; G.netQueue=[];
+  show('scr-game');
+  toast('ラウンド 1：2人同時に行動を選びます',1800);
+  startRound();
+}
+function startRound(){
+  if(G.over) return;
+  G.round++;
+  G.myAction=null; G.oppAction=null; G.oppCommit=null; G.oppRes=null; G.actSent=false; G.actSalt=null;
+  G.build={t:'empty'}; G.active=[];
+  renderAll();
+  if(G.mode==='cpu') scheduleCpu();
+  else{ const q=G.netQueue; G.netQueue=[]; q.forEach(onMsg); }
+}
+function sendQuery(){
+  if(!canAct()||!isComplete(G.build)||countGates(G.build)<1) return;
+  const c=cleanNode(G.build);
+  useCards(G.me,collectIds(G.build));
+  G.build={t:'empty'}; G.active=[];
+  SFX.place();
+  submitAction({kind:'q', c, r:evalNode(c,G.mySecret,G.N)});
+}
+function submitGuess(g){
+  closeModal();
+  if(!canAct()) return;
+  SFX.place();
+  submitAction({kind:'g', g});
+}
+function submitAction(act){
+  G.myAction=act;
+  if(G.mode==='cpu'){ renderAll(); tryResolve(); return; }
+  G.actSalt=Math.random().toString(36).slice(2)+Date.now().toString(36);
+  G.myActStr=JSON.stringify(act);
+  net.send({type:'commit', round:G.round, h:hashStr(G.myActStr+G.actSalt)});
+  netProgress();
+}
+// 2人とも「提出した証拠（ハッシュ）」をそろえてから中身を送る＝先に見てずるができない
+function netProgress(){
+  if(G.myAction&&G.oppCommit&&!G.actSent){ G.actSent=true; net.send({type:'act', round:G.round, a:G.myActStr, salt:G.actSalt}); }
+  renderAll();
+}
+function tryResolve(){
+  if(G.over||!G.myAction||!G.oppAction) return;
+  if(G.mode==='net'&&!G.oppRes) return;
+  const my=G.myAction, op=G.oppAction, R=G.round, entries=[];
+  let meOk=false, oppOk=false;
+  if(my.kind==='q'){
+    const rOpp = G.mode==='cpu' ? evalNode(my.c,G.cpu.secret,G.N) : G.oppRes.qr;
+    entries.push({kind:'q', by:'me', circuit:my.c, rMe:my.r, rOpp, round:R});
+  }else{
+    meOk = G.mode==='cpu' ? my.g===G.cpu.secret : G.oppRes.gr===true;
+    entries.push({kind:'g', by:'me', guess:my.g, ok:meOk, round:R});
+  }
+  if(op.kind==='q'){
+    entries.push({kind:'q', by:'opp', circuit:op.c, rMe:evalNode(op.c,G.mySecret,G.N), rOpp:op.r, round:R});
+  }else{
+    oppOk = op.g===G.mySecret;
+    entries.push({kind:'g', by:'opp', guess:op.g, ok:oppOk, round:R});
+  }
+  G.log.push(...entries);
+  G.lastRound={round:R, entries, fresh:true};
+  if(meOk) G.oppSecret=my.g;
+  if(meOk||oppOk){ endGame(meOk&&oppOk?'draw':meOk?'me':'opp'); return; }
+  if(my.kind==='q') (entries[0].rOpp?SFX.one:SFX.zero)(); else SFX.wrong();
+  G.viewRound=true;
+  startRound();
+}
+function scheduleCpu(){ clearTimeout(G.cpuTimer); G.cpuTimer=setTimeout(cpuAct, 900+Math.random()*900); }
+function cpuAct(){
+  if(!G||G.over||G.mode!=='cpu'||G.oppAction) return;
+  const a=aiChoose({N:G.N, hand:G.cpu.cards.hand, secret:G.cpu.secret, candOpp:candMe(), candMe:candOpp(), level:G.cpu.level, rng:Math.random, maxG:MAXG});
+  if(a.type==='guess') G.oppAction={kind:'g', g:a.guess};
+  else{
+    useCards(G.cpu.cards,collectIds(a.circuit));
+    const c=cleanNode(a.circuit);
+    G.oppAction={kind:'q', c, r:evalNode(c,G.cpu.secret,G.N)};
+  }
+  renderAll(); tryResolve();
+}
+function endGame(w){
+  G.over=true; G.winner=w; G.viewRound=false;
+  clearTimeout(G.cpuTimer);
+  (w==='opp'?SFX.lose:SFX.win)();
+  if(G.mode==='cpu') G.oppSecret=G.cpu.secret;
+  else net.send({type:'reveal', s:G.mySecret, salt:G.salt});
+  renderAll();
+  setTimeout(showResult, 900);
+}
+function verifyOpp(s,salt){
+  if(G.oppHash!==hashStr(s+':'+salt)) return false;
+  return G.log.every(e=> e.kind==='q' ? evalNode(e.circuit,s,G.N)===e.rOpp
+                       : (e.by==='me' ? ((e.guess===s)===e.ok) : true));
+}
+function showResult(){
+  if(!G||!G.over) return;
+  const won=G.winner==='me';
+  const qs=G.log.filter(e=>e.kind==='q').length;
+  let ver='';
+  if(G.mode==='net'){
+    ver = G.verified===null ? '<p class="dim">相手の秘密を確認しています…</p>'
+        : G.verified ? '<p style="color:var(--good)">✔ 相手の答えはすべて正しく申告されていました。</p>'
+        : '<p style="color:var(--bad)">⚠ 相手の申告に食い違いがありました（途中で秘密を変えた可能性があります）。</p>';
+  }
+  const againLabel = G.mode==='net' ? (G.wantAgain?'相手を待っています…':(G.oppWantAgain?'もう一度（相手は準備OK）':'もう一度')) : 'もう一度';
+  openModal(`
+    <h2 style="color:${G.winner==='opp'?'var(--opp)':'var(--on)'}">${G.winner==='draw'?'引き分け！ 2人同時に正解しました':won?'勝ち！ 相手の秘密を当てました':'負け… あなたの秘密を当てられました'}</h2>
+    <p class="dim">${G.lastRound?G.lastRound.round:0} ラウンドで決着（回路の問いかけ 合計 ${qs} 回）</p>
+    <div class="results">
+      <div class="r"><b class="who-opp">${oppName()}の秘密</b><div class="bits">${G.oppSecret!=null?bitsHtml(G.oppSecret,G.N):bitsHtml(0,G.N,{hide:true})}</div></div>
+      <div class="r"><b class="who-me">あなたの秘密</b><div class="bits">${bitsHtml(G.mySecret,G.N)}</div></div>
+    </div>
+    ${ver}
+    <div class="row">
+      <button class="btn primary" id="m-again" ${G.wantAgain?'disabled':''}>${againLabel}</button>
+      <button class="btn" id="m-board">盤面を見る</button>
+      <button class="btn ghost" id="m-title">タイトルへ</button>
+    </div>`, true);
+  $('#m-again').onclick=()=>rematch();
+  $('#m-board').onclick=()=>closeModal();
+  $('#m-title').onclick=()=>{ closeModal(); quitToTitle(); };
+}
+function rematch(){
+  if(G.mode==='cpu'){ closeModal(); G.cpu={level:S.level}; goSecret(); return; }
+  G.wantAgain=true; net.send({type:'again'});
+  if(G.oppWantAgain) doRematch(); else showResult();
+}
+function doRematch(){
+  closeModal();
+  G.wantAgain=false; G.oppWantAgain=false; G.myReady=false; G.oppReady=false; G.oppHash=null;
+  goSecret();
+}
+function quitToTitle(){
+  if(G){ G.leaving=true; clearTimeout(G.cpuTimer); }
+  net.close(); G=null; closeModal(); show('scr-title');
+}
+
+// ---------- 描画 ----------
+function renderAll(){ if(!G||!G.me) return; renderHud(); renderBoard(); renderSide(); renderHand(); renderActions(); }
+function oppSubmitted(){ return G.mode==='cpu' ? !!G.oppAction : !!G.oppCommit; }
+function renderHud(){
+  const co=candOpp(), cm=candMe(), total=1<<G.N;
+  const st=(done)=>G.over?'':`<span class="st ${done?'ok':''}">${done?'提出済み ✔':'考え中…'}</span>`;
+  $('#opp-name').innerHTML=oppName()+st(oppSubmitted());
+  $('#me-name').innerHTML='あなた'+st(!!G.myAction);
+  $('#opp-lamps').innerHTML=bitsHtml(G.oppSecret??0,G.N,{hide:G.oppSecret==null});
+  $('#me-lamps').innerHTML=bitsHtml(G.mySecret,G.N);
+  $('#opp-sub').textContent = G.hint>=1 ? `あなたの推理：候補 ${co.length} / ${total} 通り` : '';
+  $('#me-sub').textContent  = G.hint>=1 ? `相手から見た候補 ${cm.length} / ${total} 通り` : '';
+  $('#pl-me').classList.toggle('turnnow', canAct());
+  $('#pl-opp').classList.toggle('turnnow', !G.over&&!oppSubmitted());
+  const t=$('#turn');
+  if(G.over){
+    t.className='turn '+(G.winner==='opp'?'opp':'me');
+    t.textContent = G.winner==='draw' ? '引き分け！' : G.winner==='me' ? 'あなたの勝ち！' : `${oppName()}の勝ち`;
+  }else if(G.viewRound){ t.className='turn'; t.textContent=`ラウンド ${G.round-1} の結果`; }
+  else if(G.myAction){ t.className='turn'; t.innerHTML=`ラウンド ${G.round}：${oppName()}を待っています<span class="dots"></span>`; }
+  else{ t.className='turn me'; t.textContent=`ラウンド ${G.round}：行動を選ぼう`; }
+}
+function entryHtml(e,fresh){
+  const who=e.by==='me'?'<span class="who-me">あなた</span>':`<span class="who-opp">${oppName()}</span>`;
+  const fl=fresh?' flash':'';
+  if(e.kind==='q') return `<div class="entry ${e.by}"><b>${who}の回路</b>
+    ${treeWithOut(e.circuit,{edit:false,secret:null,showOut:false},'出力')}
+    <code class="expr">${exprStr(e.circuit)}</code>
+    <div class="results">
+      <div class="r"><b class="who-opp">${oppName()}の秘密で</b>${lamp(e.rOpp,'lg'+fl)}</div>
+      <div class="r"><b class="who-me">あなたの秘密で</b>${lamp(e.rMe,'lg'+fl)}</div>
+    </div></div>`;
+  return `<div class="entry ${e.by}"><b>${who}の答え</b>
+    <div class="bits">${bitsHtml(e.guess,G.N)}</div>
+    <div style="font-size:22px;font-weight:700;color:${e.ok?'var(--good)':'var(--bad)'}">${e.ok?'正解！':'はずれ'}</div></div>`;
+}
+function treeHtml(n,opt,path=[]){
+  const p=path.join('.');
+  const val=(opt.secret!=null&&isComplete(n)) ? evalNode(n,opt.secret,opt.N||G.N) : null;
+  const on=val===1?'on':'';
+  if(n.t==='empty'){
+    const act=(opt.edit&&G&&samePath(path,G.active))||(opt.hl&&samePath(path,opt.hl));
+    return `<div class="node"><button class="slot ${act?'active':''}" data-slot="${p}" ${opt.edit?'':'disabled'} aria-label="空き">＋</button></div>`;
+  }
+  if(n.t==='var'){
+    return `<div class="node ${on}"><button class="leaf" ${opt.edit?`data-node="${p}" title="押すと外せます"`:'tabindex="-1"'}>${VARS[n.v]}${val!=null?`<small>=${val}</small>`:''}</button></div>`;
+  }
+  const kids=n.c.map((c,i)=>treeHtml(c,opt,[...path,i])).join('');
+  return `<div class="node ${on}"><button class="gate" ${opt.edit?`data-node="${p}" title="押すと外せます"`:'tabindex="-1"'}>${n.g}${val!=null?lamp(val,'sm'):''}</button><div class="kids">${kids}</div></div>`;
+}
+function treeWithOut(n,opt,outLabel){
+  const val=(opt.secret!=null&&isComplete(n)) ? evalNode(n,opt.secret,opt.N||G.N) : null;
+  return `<div class="tree-wrap ${opt.edit?'editing':''}"><div class="node"><div class="outbox">${outLabel} ${opt.showOut?lamp(val,'sm'):''}</div><div class="kids">${treeHtml(n,opt)}</div></div></div>`;
+}
+function renderBoard(){
+  const b=$('#board');
+  if(canAct()){
+    const gN=countGates(G.build), done=isComplete(G.build)&&gN>=1;
+    let prev=`<div class="expr">式：${exprStr(G.build)}</div>`;
+    if(done){
+      const rMe=evalNode(G.build,G.mySecret,G.N);
+      prev+=`<div class="line">あなたの秘密で通すと → ${lamp(rMe,'sm')} <span class="dim">（この答えは相手にも見えます）</span></div>`;
+      if(isConstant(G.build,G.N)) prev+=`<div class="line warnline">⚠ この回路は、どんな秘密でも答えが同じです。何も分かりません。</div>`;
+      if(G.hint>=2){
+        const co=candOpp(), cm=candMe(), sp=splitInfo(G.build,co,G.N);
+        const keep=cm.filter(s=>evalNode(G.build,s,G.N)===rMe).length;
+        prev+=`<div class="line">相手の候補 ${co.length} 通り → 答えが ${lamp(1,'sm')} なら ${sp.ones} ／ ${lamp(0,'sm')} なら ${sp.zeros}</div>`;
+        prev+=`<div class="line">相手から見たあなたの候補 ${cm.length} → ${keep} 通り</div>`;
+      }
+    }else{
+      prev+=`<div class="line dim">光っている「＋」に、下の入力ボタンか手札のゲートを入れてください。置いたものを押すと外せます。</div>`;
+    }
+    const lastOpp=[...G.log].reverse().find(e=>e.kind==='q'&&e.by==='opp');
+    b.innerHTML=`
+      <div class="board-head"><h2>回路を組む</h2><span class="dim">ゲート ${gN} / ${MAXG} 枚</span></div>
+      ${treeWithOut(G.build,{edit:true,secret:G.mySecret,showOut:done},'出力')}
+      <p class="dim" style="margin:0;text-align:center;font-size:13px">ランプと「=数字」は、あなたの秘密を通したときの値です（相手には出力だけが見えます）</p>
+      <div class="inputs"><span class="dim">入力：</span>${Array.from({length:G.N},(_,k)=>`<button class="btn" data-var="${k}">${VARS[k]}<small>あなた=${bitOf(G.mySecret,k,G.N)}</small></button>`).join('')}</div>
+      <div class="preview">${prev}</div>
+      ${lastOpp?`<p class="dim" style="margin:0;font-size:14px">直前の${oppName()}の回路：<code>${exprStr(lastOpp.circuit)}</code></p>`:''}`;
+    return;
+  }
+  const R=G.lastRound;
+  let html='';
+  if((G.viewRound||G.over)&&R){
+    html+=`<div class="board-head"><h2>ラウンド ${R.round} の結果</h2>${G.over?'':'<span class="dim">2人の提出がいっせいに公開されました</span>'}</div>
+      <div class="round-grid">${R.entries.map(e=>entryHtml(e,R.fresh)).join('')}</div>`;
+    if(!G.over) html+=`<div class="row"><button class="btn primary" id="b-next">次のラウンドへ →</button></div>`;
+    R.fresh=false;
+  }else if(G.myAction){
+    const a=G.myAction;
+    html+=`<div class="waiting"><p>あなたは提出しました：<b>${a.kind==='q'?'回路 <code>'+exprStr(a.c)+'</code>':'答え <code>'+bitsStr(a.g,G.N)+'</code>'}</b></p>
+      <p>${oppSubmitted()?`${oppName()}も提出済み。公開します…`:`${oppName()}の提出を待っています<span class="dots"></span>`}</p>
+      <p class="dim">そろったら、2人の提出がいっせいに公開されます。</p></div>`;
+  }
+  b.innerHTML=html;
+}
+function renderSide(){
+  const c=$('#cands');
+  if(G.hint===0){
+    c.innerHTML=`<h3>推理メモ</h3><p class="dim" style="margin:0;font-size:14px">ヒント表示は「なし」です。履歴の答えから、自分で候補を絞り込みましょう。</p>`;
+  }else{
+    const co=candOpp();
+    let h=`<h3>${oppName()}の秘密の候補</h3><div class="big-num">${co.length} <span class="dim" style="font-size:16px">/ ${1<<G.N} 通り</span></div>`;
+    if(G.hint>=2){
+      h+= co.length<=32 ? `<div class="cand-list">${co.map(s=>`<button data-cand="${s}" title="この値で答える">${bitsStr(s,G.N)}</button>`).join('')}</div>`
+                        : `<p class="dim" style="margin:4px 0 0;font-size:14px">32通り以下になると一覧が出ます。</p>`;
+    }
+    c.innerHTML=h;
+  }
+  const items=[...G.log].map((e,i)=>({e,no:i+1})).reverse().map(({e,no})=>{
+    const who=e.by==='me'?'<span class="who-me">あなた</span>':`<span class="who-opp">${oppName()}</span>`;
+    if(e.kind==='q') return `<li class="${e.by}">R${e.round} ${who}：<code>${exprStr(e.circuit)}</code>
+      <div class="res"><span>${oppName()}の秘密 ${lamp(e.rOpp,'sm')}</span><span>あなたの秘密 ${lamp(e.rMe,'sm')}</span></div></li>`;
+    return `<li class="${e.by}">R${e.round} ${who}が <code>${bitsStr(e.guess,G.N)}</code> と答えた → ${e.ok?'<b style="color:var(--good)">正解</b>':'<b style="color:var(--bad)">はずれ</b>'}</li>`;
+  }).join('');
+  $('#log').innerHTML=items||'<li class="dim">まだありません</li>';
+}
+function truthMini(g){
+  if(GATES[g].n===1) return `<span>0→</span>${lamp(GATES[g].f(0))}<span>1→</span>${lamp(GATES[g].f(1))}`;
+  return [[0,0],[0,1],[1,0],[1,1]].map(([a,b])=>`<span>${a}${b}→</span>${lamp(GATES[g].f(a,b))}`).join('');
+}
+function renderHand(){
+  const used=collectIds(G.build), act=canAct(), full=countGates(G.build)>=MAXG;
+  $('#hand').innerHTML=G.me.hand.map(c=>{
+    const u=used.includes(c.id);
+    return `<button class="card ${u?'used':''}" data-card="${c.id}" ${(!act||u||full)?'disabled':''} aria-label="${c.g}のカード"><span class="cname">${c.g}</span><span class="tt">${truthMini(c.g)}</span></button>`;
+  }).join('');
+  $('#deckinfo').innerHTML=`山札 ${G.me.deck.length}<br>捨て札 ${G.me.discard.length}`;
+}
+function renderActions(){
+  const act=canAct();
+  $('#b-send').disabled=!(act&&isComplete(G.build)&&countGates(G.build)>=1);
+  $('#b-clear').disabled=!(act&&G.build.t!=='empty');
+  $('#b-guess').disabled=!act;
+}
+
+// ---------- 操作 ----------
+$('#board').addEventListener('click',e=>{
+  if(e.target.closest('#b-next')){ G.viewRound=false; SFX.click(); renderAll(); return; }
+  if(!canAct()) return;
+  const slot=e.target.closest('[data-slot]');
+  if(slot){ G.active=parsePath(slot.dataset.slot); SFX.click(); renderAll(); return; }
+  const nd=e.target.closest('[data-node]');
+  if(nd){ removeAt(parsePath(nd.dataset.node)); return; }
+  const v=e.target.closest('[data-var]');
+  if(v){ placeNode({t:'var', v:+v.dataset.var}); }
+});
+$('#hand').addEventListener('click',e=>{ const c=e.target.closest('[data-card]'); if(c) placeCard(+c.dataset.card); });
+$('#cands').addEventListener('click',e=>{ const c=e.target.closest('[data-cand]'); if(c) openGuess(+c.dataset.cand); });
+$('#b-clear').onclick=()=>{ if(!canAct()) return; G.build={t:'empty'}; G.active=[]; SFX.remove(); renderAll(); };
+$('#b-send').onclick=()=>sendQuery();
+$('#b-guess').onclick=()=>openGuess();
+document.addEventListener('keydown',e=>{
+  if(!G||!G.me||!$('#modal').classList.contains('hidden')||$('#scr-game').classList.contains('hidden')) return;
+  if(e.target.tagName==='INPUT') return;
+  const k=e.key.toUpperCase(), vi=VARS.indexOf(k);
+  if(vi>=0&&vi<G.N&&k.length===1){ placeNode({t:'var', v:vi}); }
+  else if(e.key==='Enter'&&!$('#b-send').disabled){ e.preventDefault(); sendQuery(); }
+  else if(e.key==='Backspace'&&canAct()){ $('#b-clear').click(); }
+});
+let guessDraft=0;
+function openGuess(prefill){
+  if(!canAct()) return;
+  if(prefill!=null) guessDraft=prefill;
+  if(guessDraft>=(1<<G.N)) guessDraft=0;
+  const draw=()=>{
+    const inC=candOpp().includes(guessDraft);
+    openModal(`
+      <h2>${oppName()}の秘密を答える</h2>
+      <p class="dim">ランプを押して 0 / 1 を切り替えます。<br>答えを出すと、このラウンドは回路を送れません。<br>相手と同時に公開され、2人とも正解なら引き分けです。</p>
+      <div class="bits" id="g-bits">${bitsHtml(guessDraft,G.N,{btn:true,cls:'lg'})}</div>
+      ${G.hint>=2?`<p style="text-align:center;color:${inC?'var(--good)':'var(--warn)'}">${inC?'この値は、まだ候補に残っています':'⚠ この値は、これまでの答えと合いません'}</p>`:''}
+      <div class="row"><button class="btn warn" id="g-ok">これで答える</button><button class="btn ghost" id="g-cancel">やめる</button></div>`);
+    $('#g-bits').onclick=e=>{ const b=e.target.closest('[data-bit]'); if(!b) return; guessDraft^=1<<(G.N-1-(+b.dataset.bit)); SFX.click(); draw(); };
+    $('#g-ok').onclick=()=>submitGuess(guessDraft);
+    $('#g-cancel').onclick=()=>closeModal();
+  };
+  draw();
+}
+$('#b-quit').onclick=()=>{
+  openModal(`<h2>メニュー</h2>
+    <div class="row" style="justify-content:flex-start">
+      <button class="btn" id="q-rules">遊び方</button>
+      <button class="btn warn" id="q-title">対戦をやめてタイトルへ</button>
+      <button class="btn ghost" id="q-close">閉じる</button>
+    </div>`);
+  $('#q-rules').onclick=()=>showRules();
+  $('#q-title').onclick=()=>quitToTitle();
+  $('#q-close').onclick=()=>closeModal();
+};
+// ---------- 遊び方（図入り・ページめくり式） ----------
+const EX_ME=0b1010;   // 説明用の「あなたの秘密」 A=1 B=0 C=1 D=0
+const V=k=>({t:'var',v:k}), GT=(g,...c)=>({t:'gate',g,c}), EMP={t:'empty'};
+function guideCard(g){ return `<div class="card" style="cursor:default"><span class="cname">${g}</span><span class="tt">${truthMini(g)}</span></div>`; }
+function guideTree(n,{secret=null,hl=null,showOut=false}={}){ return treeWithOut(n,{edit:false,secret,hl,showOut,N:4},'出力'); }
+function guideBar(label,ones,zeros){
+  const t=ones+zeros;
+  return `<div><div style="font-family:var(--mono);margin-bottom:4px">${label}</div>
+    <div class="g-bar"><span class="b1" style="width:${ones/t*100}%">答え1 → ${ones}通り</span><span class="b0" style="width:${zeros/t*100}%">答え0 → ${zeros}通り</span></div></div>`;
+}
+const GATE_SAY={AND:'2つとも 1 なら 1', OR:'どちらかが 1 なら 1', XOR:'2つが ちがう なら 1', NAND:'AND の逆', NOR:'OR の逆', XNOR:'2つが 同じ なら 1', NOT:'入力を ひっくり返す'};
+function guideSlides(){
+  return [
+    {t:'目的：相手の「秘密」を当てよう', h:`
+      <div class="g-fig">
+        <div class="pl opp"><div class="pl-name">相手</div><div class="bits">${bitsHtml(0,4,{hide:true})}</div><div class="pl-sub">見えない</div></div>
+        <span class="g-arrow">VS</span>
+        <div class="pl me"><div class="pl-name">あなた</div><div class="bits">${bitsHtml(EX_ME,4)}</div><div class="pl-sub">自分だけ見える</div></div>
+      </div>
+      <p>おたがいに、<b>0 か 1 のランプ 4つ</b>で「秘密」を決めます。相手の秘密は「？」で見えません。</p>
+      <p style="font-size:20px;text-align:center"><b>先に相手の秘密をぴったり当てたほうの勝ち！</b></p>
+      <p style="text-align:center">（同じラウンドで2人とも当てたら引き分け）</p>
+      <p class="g-cap">ランプは 光る＝${lamp(1,'sm')}、消える＝${lamp(0,'sm')}。ビット数は設定で 3〜6 に変えられます。</p>`},
+    {t:'1ラウンドの流れ：2人同時に提出', h:`
+      <div class="g-two">
+        <div class="g-opt"><div class="ic">🔌</div><h3 style="color:var(--text);font-size:20px">① 回路を送る</h3>
+          <p>手札のカードで回路を組んで、相手に<b>問いかける</b>。<br>答え（${lamp(1,'sm')} か ${lamp(0,'sm')}）が返ってくる。</p></div>
+        <div class="g-opt"><div class="ic">🎯</div><h3 style="color:var(--text);font-size:20px">② 答える</h3>
+          <p>相手の秘密を言い当てる。<br><b style="color:var(--good)">当たり → 勝ち！</b><br><b style="color:var(--bad)">はずれ → このラウンドは何も分からない</b></p></div>
+      </div>
+      <div class="g-fig" style="gap:10px">
+        <div class="g-say me" style="text-align:center">あなた<br><span class="st ok">提出済み ✔</span></div>
+        <span class="g-arrow">＋</span>
+        <div class="g-say opp" style="text-align:center">相手<br><span class="st ok">提出済み ✔</span></div>
+        <span class="g-arrow">→</span>
+        <div class="g-say" style="text-align:center"><b>いっせいに公開！</b></div>
+      </div>
+      <p style="text-align:center">毎ラウンド、2人が<b>同時に</b>どちらか1つを選んで提出します。<b>先攻・後攻はありません。</b><br>
+        2人とも提出したら、中身がいっせいに公開されます。</p>
+      <p class="g-cap">2人が同じラウンドで正解したら<b>引き分け</b>です。</p>`},
+    {t:'ゲートカードの読み方', h:`
+      <div class="g-fig">
+        ${guideCard('AND')}
+        <div style="max-width:340px">
+          <p style="margin:0">カードの下の表は「<b>入力 → 出力</b>」です。</p>
+          <p style="margin:6px 0 0">例：<b>AND</b> は、2つの入力が<b>両方 1 のときだけ 1</b>。<br>それ以外は 0 になります。</p>
+        </div>
+      </div>
+      <div class="g-gates">${Object.keys(GATES).map(g=>`<div class="g-gate"><b>${g}</b><span>${GATE_SAY[g]}</span></div>`).join('')}</div>`},
+    {t:'回路の組み方', h:`
+      <div class="g-steps">
+        <div><span class="g-num">1</span>${guideTree(EMP,{hl:[]})}<p class="g-cap">光っている「＋」があるときに、<b>手札のカード</b>を押す</p></div>
+        <div><span class="g-num">2</span>${guideTree(GT('XOR',EMP,EMP),{hl:[0]})}<p class="g-cap">下にできた「＋」に、<b>入力ボタン</b>（A〜D）を入れる</p></div>
+        <div><span class="g-num">3</span>${guideTree(GT('XOR',V(0),V(1)),{secret:EX_ME,showOut:true})}<p class="g-cap">全部うまったら<br><b>「回路を送る」</b>を押す</p></div>
+      </div>
+      <p class="g-cap">置いたものを押すと外せます。1つの回路に使えるカードは<b>${MAXG}枚まで</b>。<br>使ったカードは捨て札になり、手札は${HAND}枚まで補充されます。<br>組んでいる間のランプは「あなたの秘密を通したときの値」です（相手には見えません）。</p>`},
+    {t:'★いちばん大事：答えは「両方」に出る', h:`
+      <div class="g-fig">
+        ${guideTree(GT('AND',V(0),V(1)))}
+        <div class="results">
+          <div class="r"><b class="who-opp">相手の秘密で</b>${lamp(1,'lg')}</div>
+          <div class="r"><b class="who-me">あなたの秘密で</b>${lamp(0,'lg')}</div>
+        </div>
+      </div>
+      <p style="text-align:center;margin:0">あなたが <code>A AND B</code> を送ると、<b>相手の秘密</b>と<b>あなたの秘密</b>の両方に通され、<br>2つの答えが<b>2人ともに見えます</b>。</p>
+      <div class="g-say me"><b class="who-me">あなたに分かること</b><br>相手の答えは ${lamp(1,'sm')} → 相手の A と B は<b>両方 1</b> だ！（候補 16 → <b>4通り</b>）</div>
+      <div class="g-say opp"><b class="who-opp">相手に分かること</b><br>あなたの答え ${lamp(0,'sm')} も見える → 「あなたの A と B は両方 1 ではない」とバレる（候補 16 → 12通り）</div>`},
+    {t:'勝つためのコツ', h:`
+      <div class="g-say"><b>コツ1：候補を「半分」に割る回路が強い</b>
+        <div style="display:flex;flex-direction:column;gap:8px;margin-top:8px">
+          ${guideBar('A XOR B',8,8)}
+          ${guideBar('A AND B',4,12)}
+        </div>
+        <p class="g-cap" style="text-align:left;margin:6px 0 0">XOR は答えがどちらでも候補が半分になる。AND は 1 が出れば大当たりだが、たいてい 0 で少ししか絞れない。</p></div>
+      <div class="g-say"><b>コツ2：自分の秘密は、自分だけが知っている</b><br>
+        あなたの B が ${lamp(0,'sm')} なら、<code>B AND C</code> のあなたの答えは、C に関係なく<b>必ず 0</b>。<br>→ 相手には、あなたの <b>C がバレない</b>。<b>相手には多く聞き、自分は漏らさない</b>回路を探そう。</div>
+      <div class="g-say"><b>コツ3：相手の回路もヒントになる</b><br>相手が送った回路の答えからも、相手の秘密が分かります。右の「履歴」をよく見よう。</div>`},
+    {t:'答える・その他', h:`
+      <div class="g-fig">
+        <div style="display:flex;flex-direction:column;align-items:center;gap:10px">
+          <div class="bits">${bitsHtml(0b1100,4,{cls:'lg'})}</div>
+          <span class="btn warn" style="pointer-events:none;display:inline-flex;align-items:center">これで答える</span>
+        </div>
+        <div style="max-width:320px">
+          <p style="margin:0">候補が絞れたら「<b>答える</b>」。ランプを押して 0/1 を合わせ、「これで答える」。</p>
+          <p style="margin:6px 0 0">答えを出したラウンドは<b>回路を送れません</b>。はずれても「その値ではない」ことは分かります。</p>
+          <p style="margin:6px 0 0"><b>かけひき：</b>相手もそろそろ当てそう？ なら、同じラウンドで答えて<b>引き分けに持ちこむ</b>手もあります。</p>
+        </div>
+      </div>
+      <div class="g-say"><b>ヒント表示（タイトル画面の設定）</b><br>
+        なし：全部自分で推理 ／ 候補数：残りの候補の数を表示 ／ <b>くわしく</b>：候補の一覧と、送る前に「どれだけ絞れるか」も表示（<b>はじめはこれがおすすめ</b>）</div>
+      <div class="g-say"><b>オンライン対戦</b><br>「部屋を作る」で出た <b>5文字のコード</b>を友だちに伝え、友だちは「部屋に入る」に入力します。</div>
+      <p class="g-cap">キーボード：A〜F で入力を置く ／ Enter で送る ／ Backspace でクリア</p>`},
+  ];
+}
+let guidePage=0;
+function showRules(start=0){ guidePage=start; try{ localStorage.setItem('blindlogic-guide-seen','1'); }catch(e){} drawGuide(); }
+function drawGuide(){
+  const sl=guideSlides(), s=sl[guidePage], last=guidePage===sl.length-1;
+  openModal(`<div class="g-top"><span class="g-step">遊び方 ${guidePage+1} / ${sl.length}</span><button class="btn ghost small" id="gd-x">閉じる ✕</button></div>
+    <h2>${s.t}</h2>
+    <div class="g-body">${s.h}</div>
+    <div class="g-nav">
+      <button class="btn" id="gd-prev" ${guidePage===0?'disabled':''}>← 戻る</button>
+      <div class="g-dots">${sl.map((_,i)=>`<button class="g-dot ${i===guidePage?'on':''}" data-gp="${i}" aria-label="${i+1}ページ目"></button>`).join('')}</div>
+      <button class="btn primary" id="gd-next">${last?'はじめる！':'次へ →'}</button>
+    </div>`);
+  $('#modal-box').classList.add('wide');
+  $('#gd-x').onclick=()=>closeModal();
+  $('#gd-prev').onclick=()=>{ if(guidePage>0){ guidePage--; SFX.click(); drawGuide(); } };
+  $('#gd-next').onclick=()=>{ if(last){ closeModal(); return; } guidePage++; SFX.click(); drawGuide(); };
+  $('#modal-box').querySelectorAll('[data-gp]').forEach(b=>b.onclick=()=>{ guidePage=+b.dataset.gp; SFX.click(); drawGuide(); });
+  $('#gd-next').focus();
+}
+document.addEventListener('keydown',e=>{
+  if($('#modal').classList.contains('hidden')||!$('#modal-box').classList.contains('wide')) return;
+  if(e.key==='ArrowRight') $('#gd-next').click();
+  if(e.key==='ArrowLeft') $('#gd-prev').click();
+});
+
+// ---------- オンライン（PeerJS） ----------
+const net={
+  peer:null, conn:null, isHost:false, code:'',
+  send(m){ try{ if(this.conn&&this.conn.open) this.conn.send(m); }catch(e){} },
+  close(){ try{ this.conn&&this.conn.close(); }catch(e){} try{ this.peer&&this.peer.destroy(); }catch(e){} this.peer=null; this.conn=null; },
+};
+function loadPeer(){
+  return new Promise((res,rej)=>{
+    if(window.Peer) return res();
+    const s=document.createElement('script'); s.src=PEERJS_URL;
+    s.onload=()=>res(); s.onerror=()=>rej(new Error('load')); document.head.appendChild(s);
+  });
+}
+function genCode(){ const a='ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; let c=''; for(let i=0;i<5;i++) c+=a[Math.floor(Math.random()*a.length)]; return c; }
+function showLobby(msg,code){ show('scr-lobby'); $('#lobby-code').textContent=code||''; $('#lobby-msg').textContent=msg||''; $('#b-copy').classList.toggle('hidden',!code); }
+function netFail(msg){
+  if(!G||G.leaving) return;
+  clearTimeout(G.cpuTimer);
+  openModal(`<h2>オンライン対戦</h2><p>${msg}</p><div class="row"><button class="btn primary" id="nf-ok">タイトルへ</button></div>`, false);
+  $('#nf-ok').onclick=()=>quitToTitle();
+}
+function netError(e){
+  const t=e&&e.type;
+  const msg = t==='network'||t==='server-error'||t==='socket-error' ? 'つなぎ役のサーバーに接続できませんでした。インターネット接続を確かめて、少し待ってからやり直してください。'
+            : t==='browser-incompatible' ? 'このブラウザはオンライン対戦に対応していません。'
+            : `接続でエラーが起きました（${t||'不明'}）。`;
+  netFail(msg);
+}
+async function hostRoom(){
+  try{ await loadPeer(); }catch(e){ openModal(`<h2>オンライン対戦</h2><p>オンライン機能を読み込めませんでした。インターネット接続を確かめてください。</p><div class="row"><button class="btn" onclick="closeModal()">閉じる</button></div>`); return; }
+  net.close(); newGame('net'); net.isHost=true;
+  showLobby('部屋を準備しています…');
+  const code=genCode(); net.code=code;
+  const peer=new Peer(PREFIX+code); net.peer=peer;
+  peer.on('open',()=>showLobby('このコードを友だちに伝えてください。友だちが「部屋に入る」でつながると始まります。',code));
+  peer.on('connection',conn=>{
+    if(net.conn){ conn.on('open',()=>conn.close()); return; }
+    net.conn=conn; bindConn(conn);
+    conn.on('open',()=>{ net.send({type:'hello', N:G.N, ver:1}); toast('つながりました！'); goSecret(); });
+  });
+  peer.on('error',e=>{ if(e.type==='unavailable-id'){ hostRoom(); } else netError(e); });
+}
+async function joinRoom(code){
+  code=(code||'').trim().toUpperCase();
+  if(code.length<5){ toast('5文字の部屋コードを入れてください'); return; }
+  try{ await loadPeer(); }catch(e){ openModal(`<h2>オンライン対戦</h2><p>オンライン機能を読み込めませんでした。インターネット接続を確かめてください。</p><div class="row"><button class="btn" onclick="closeModal()">閉じる</button></div>`); return; }
+  net.close(); newGame('net'); net.isHost=false;
+  showLobby('部屋をさがしています…', '');
+  const peer=new Peer(); net.peer=peer;
+  peer.on('open',()=>{ const conn=peer.connect(PREFIX+code,{reliable:true}); net.conn=conn; bindConn(conn); });
+  peer.on('error',e=>{ if(e.type==='peer-unavailable') netFail('部屋が見つかりませんでした。コードを確かめてください。'); else netError(e); });
+}
+function bindConn(conn){
+  conn.on('data',onMsg);
+  conn.on('close',()=>netFail('相手との接続が切れました。'));
+  conn.on('error',e=>netError(e));
+}
+function maybeStart(){
+  if(!net.isHost||!G.myReady||!G.oppReady) return;
+  net.send({type:'start'});
+  beginMatch();
+}
+function validAction(a){
+  if(!a||typeof a!=='object') return false;
+  if(a.kind==='q') return validNode(a.c,G.N)&&countGates(a.c)>=1&&countGates(a.c)<=MAXG&&(a.r===0||a.r===1);
+  if(a.kind==='g') return Number.isInteger(a.g)&&a.g>=0&&a.g<(1<<G.N);
+  return false;
+}
+function onMsg(m){
+  if(!G||G.mode!=='net'||!m||typeof m!=='object') return;
+  // 次のラウンドの分が先に届いたら、ラウンドが進むまで取っておく
+  if(['commit','act','res'].includes(m.type)){
+    if(G.over) return;
+    if(m.round>G.round){ G.netQueue.push(m); return; }
+    if(m.round!==G.round) return;
+  }
+  switch(m.type){
+    case 'hello':
+      if(net.isHost) return;
+      if(![3,4,5,6].includes(m.N)) return;
+      G.N=m.N; toast('つながりました！'); goSecret(); break;
+    case 'ready':
+      G.oppHash=String(m.h); G.oppReady=true;
+      if(!$('#scr-secret').classList.contains('hidden')) renderSecret();
+      maybeStart(); break;
+    case 'start':
+      if(net.isHost) return;
+      beginMatch(); break;
+    case 'commit':
+      if(G.oppCommit) return;
+      G.oppCommit=String(m.h); netProgress(); break;
+    case 'act': {
+      if(!G.oppCommit||G.oppAction) return;
+      if(hashStr(String(m.a)+String(m.salt))!==G.oppCommit){ netFail('相手の提出内容が、最初に送られた証拠と合いませんでした（不正の可能性）。'); return; }
+      let a; try{ a=JSON.parse(m.a); }catch(e){ return; }
+      if(!validAction(a)) return;
+      if(a.kind==='q') a.c=cleanNode(a.c);
+      G.oppAction=a;
+      net.send({type:'res', round:G.round,
+        qr: a.kind==='q' ? evalNode(a.c,G.mySecret,G.N) : null,
+        gr: a.kind==='g' ? a.g===G.mySecret : null});
+      renderAll(); tryResolve(); break;
+    }
+    case 'res':
+      if(G.oppRes) return;
+      if(G.myAction&&G.myAction.kind==='q'&&m.qr!==0&&m.qr!==1) return;
+      G.oppRes=m; tryResolve(); break;
+    case 'reveal':
+      if(!G.over||!Number.isInteger(m.s)) return;
+      G.oppSecret=m.s; G.verified=verifyOpp(m.s,String(m.salt));
+      renderAll(); if(!$('#modal').classList.contains('hidden')) showResult();
+      break;
+    case 'again':
+      G.oppWantAgain=true;
+      if(G.wantAgain) doRematch();
+      else{ toast('相手がもう一度遊びたがっています'); if(!$('#modal').classList.contains('hidden')) showResult(); }
+      break;
+  }
+}
+$('#b-copy').onclick=async()=>{ try{ await navigator.clipboard.writeText(net.code); toast('コピーしました'); }catch(e){ toast('コピーできませんでした'); } };
+$('#b-lobby-back').onclick=()=>quitToTitle();
+
+// ---------- タイトル ----------
+$('#b-cpu').onclick=()=>{ SFX.click(); net.close(); newGame('cpu'); G.cpu={level:S.level}; goSecret(); };
+$('#b-host').onclick=()=>{ SFX.click(); hostRoom(); };
+$('#b-join').onclick=()=>{ SFX.click(); joinRoom($('#in-code').value); };
+$('#in-code').addEventListener('keydown',e=>{ if(e.key==='Enter') $('#b-join').click(); });
+$('#b-rules').onclick=()=>showRules();
+$('#logo-bits').innerHTML=[1,0,null,1].map(v=>lamp(v)).join('');
+renderSettings();
+try{ if(!localStorage.getItem('blindlogic-guide-seen')) showRules(); }catch(e){}
+</script>
+</body>
+</html>

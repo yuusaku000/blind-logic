@@ -482,7 +482,6 @@ function hashStr(str){
 
 const $=s=>document.querySelector(s);
 const PREFIX='blindlogic-v1-';
-const PEERJS_URL='https://cdn.jsdelivr.net/npm/peerjs@1.3.2/dist/peerjs.min.js';
 const LEVEL_NAME={easy:'やさしい', normal:'ふつう', hard:'つよい'};
 
 // ---------- 設定 ----------
@@ -559,7 +558,7 @@ function newGame(mode){
   G={mode, N:S.N, hint:S.hint, mySecret:0, log:[], turn:null, over:false, pending:false,
      build:{t:'empty'}, active:[], me:null, cpu:null, lastView:null,
      myReady:false, oppReady:false, oppHash:null, salt:null, oppSecret:null, verified:null,
-     wantAgain:false, oppWantAgain:false, nextHostFirst:undefined, leaving:false, cpuTimer:null};
+     wantAgain:false, oppWantAgain:false, leaving:false, cpuTimer:null, joinTimer:null, netQueue:[]};
 }
 function newCards(){ const p={deck:makeDeck(Math.random).map(g=>({id:cardSeq++, g})), hand:[], discard:[]}; drawTo(p); return p; }
 function drawTo(p){
@@ -656,7 +655,7 @@ function beginMatch(){
   G.log=[]; G.over=false; G.oppSecret=null; G.verified=null; G.winner=null;
   G.wantAgain=false; G.oppWantAgain=false;
   G.me=newCards(); if(G.mode==='cpu') G.cpu.cards=newCards();
-  G.round=0; G.lastRound=null; G.viewRound=false; G.netQueue=[];
+  G.round=0; G.lastRound=null; G.viewRound=false; G.netQueue=G.netQueue||[];
   show('scr-game');
   toast('ラウンド 1：2人同時に行動を選びます',1800);
   startRound();
@@ -664,7 +663,7 @@ function beginMatch(){
 function startRound(){
   if(G.over) return;
   G.round++;
-  G.myAction=null; G.oppAction=null; G.oppCommit=null; G.oppRes=null; G.actSent=false; G.actSalt=null;
+  G.myAction=null; G.oppAction=null; G.oppCommit=null; G.oppRes=null; G.commitSent=false; G.actSent=false; G.resSent=false; G.actSalt=null;
   G.build={t:'empty'}; G.active=[];
   renderAll();
   if(G.mode==='cpu') scheduleCpu();
@@ -686,16 +685,12 @@ function submitGuess(g){
 }
 function submitAction(act){
   G.myAction=act;
-  if(G.mode==='cpu'){ renderAll(); tryResolve(); return; }
-  G.actSalt=Math.random().toString(36).slice(2)+Date.now().toString(36);
-  G.myActStr=JSON.stringify(act);
-  net.send({type:'commit', round:G.round, h:hashStr(G.myActStr+G.actSalt)});
-  netProgress();
-}
-// 2人とも「提出した証拠（ハッシュ）」をそろえてから中身を送る＝先に見てずるができない
-function netProgress(){
-  if(G.myAction&&G.oppCommit&&!G.actSent){ G.actSent=true; net.send({type:'act', round:G.round, a:G.myActStr, salt:G.actSalt}); }
-  renderAll();
+  if(G.mode==='net'){
+    G.actSalt=Math.random().toString(36).slice(2)+Date.now().toString(36);
+    G.myActStr=JSON.stringify(act);
+    netPump();
+  }
+  renderAll(); tryResolve();
 }
 function tryResolve(){
   if(G.over||!G.myAction||!G.oppAction) return;
@@ -789,7 +784,7 @@ function doRematch(){
 }
 function quitToTitle(){
   if(G){ G.leaving=true; clearTimeout(G.cpuTimer); }
-  net.close(); G=null; closeModal(); show('scr-title');
+  net.bye(); net.close(); G=null; closeModal(); show('scr-title');
 }
 
 // ---------- 描画 ----------
@@ -1103,62 +1098,92 @@ document.addEventListener('keydown',e=>{
   if(e.key==='ArrowLeft') $('#gd-prev').click();
 });
 
-// ---------- オンライン（PeerJS） ----------
+// ---------- オンライン（ntfy.sh で中継） ----------
+// ブラウザ同士を直接つながず、ntfy.sh（HTTPS 443番）にメッセージを置いて受け渡す。
+// 学校などのネットでも通りやすい。ntfy.sh の決まり：1つのIPアドレスあたり1日250通まで。
+const RELAY_HTTP='https://ntfy.sh/', RELAY_WS='wss://ntfy.sh/', TOPIC_PREFIX='blindlogic-v2-';
 const net={
-  peer:null, conn:null, isHost:false, code:'',
-  send(m){ try{ if(this.conn&&this.conn.open) this.conn.send(m); }catch(e){} },
-  close(){ try{ this.conn&&this.conn.close(); }catch(e){} try{ this.peer&&this.peer.destroy(); }catch(e){} this.peer=null; this.conn=null; },
+  ws:null, topic:'', code:'', isHost:false, me:'', peerId:null, lastId:null, closed:true, retry:0, q:Promise.resolve(), openTimer:null,
+  open(code,onReady){
+    this.close();
+    this.code=code; this.topic=TOPIC_PREFIX+code; this.me=Math.random().toString(36).slice(2,10);
+    this.closed=false; this.peerId=null; this.lastId=null; this.retry=0; this.q=Promise.resolve();
+    clearTimeout(this.openTimer);
+    this.openTimer=setTimeout(()=>{ if(!this.ws||this.ws.readyState!==1) netFail('中継サーバー（ntfy.sh）につながりませんでした。インターネット接続を確かめてください。学校などのネットで止められている可能性もあります。'); },12000);
+    this.connect(onReady);
+  },
+  connect(onReady){
+    let ws;
+    try{ ws=new WebSocket(RELAY_WS+this.topic+'/ws'+(this.lastId?'?since='+encodeURIComponent(this.lastId):'')); }
+    catch(e){ netFail('このブラウザではオンライン対戦が使えません。'); return; }
+    this.ws=ws;
+    ws.onmessage=ev=>{
+      let d; try{ d=JSON.parse(ev.data); }catch(e){ return; }
+      if(d.event==='open'){ clearTimeout(this.openTimer); this.retry=0; if(onReady){ const f=onReady; onReady=null; f(); } return; }
+      if(d.event!=='message') return;
+      this.lastId=d.id;
+      let m; try{ m=JSON.parse(d.message); }catch(e){ return; }
+      if(!m||typeof m!=='object'||m.v!==2||m.from===this.me) return;
+      if(this.peerId){ if(m.from!==this.peerId&&m.type!=='join') return; }
+      else if(!(this.isHost&&m.type==='join')&&!(m.type==='hello'&&m.to===this.me)) return;
+      onMsg(m);
+    };
+    ws.onclose=()=>{
+      if(this.closed||this.ws!==ws) return;
+      if(++this.retry>6){ netFail('中継サーバーとの接続が切れました。'); return; }
+      setTimeout(()=>{ if(!this.closed) this.connect(null); }, 800*this.retry);
+    };
+  },
+  send(m){
+    if(this.closed) return;
+    const body=JSON.stringify({v:2, from:this.me, ...m});
+    // 順番が入れかわらないよう、1通ずつ送る
+    this.q=this.q.then(async()=>{
+      if(this.closed) return;
+      try{
+        const r=await fetch(RELAY_HTTP+this.topic,{method:'POST', body});
+        if(r.status===429) netFail('中継サービス（ntfy.sh）の回数制限に達しました。1つのネットから送れるのは1日250通までです。時間をおくか、明日また遊んでください。');
+        else if(!r.ok) netFail(`中継サーバーにメッセージを送れませんでした（${r.status}）。`);
+      }catch(e){ netFail('中継サーバーにメッセージを送れませんでした。インターネット接続を確かめてください。'); }
+    });
+  },
+  bye(){
+    if(this.closed||!this.peerId) return;
+    const body=JSON.stringify({v:2, from:this.me, type:'bye'});
+    try{ navigator.sendBeacon(RELAY_HTTP+this.topic, body); }catch(e){}
+  },
+  close(){
+    this.closed=true; clearTimeout(this.openTimer);
+    const ws=this.ws; this.ws=null; try{ ws&&ws.close(); }catch(e){}
+    this.peerId=null;
+  },
 };
-function loadPeer(){
-  return new Promise((res,rej)=>{
-    if(window.Peer) return res();
-    const s=document.createElement('script'); s.src=PEERJS_URL;
-    s.onload=()=>res(); s.onerror=()=>rej(new Error('load')); document.head.appendChild(s);
-  });
-}
+window.addEventListener('pagehide',()=>net.bye());
 function genCode(){ const a='ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; let c=''; for(let i=0;i<5;i++) c+=a[Math.floor(Math.random()*a.length)]; return c; }
 function showLobby(msg,code){ show('scr-lobby'); $('#lobby-code').textContent=code||''; $('#lobby-msg').textContent=msg||''; $('#b-copy').classList.toggle('hidden',!code); }
 function netFail(msg){
-  if(!G||G.leaving) return;
-  clearTimeout(G.cpuTimer);
+  if(!G||G.leaving||G.mode!=='net') return;
+  clearTimeout(G.joinTimer);
+  net.close();
+  G.leaving=true;
   openModal(`<h2>オンライン対戦</h2><p>${msg}</p><div class="row"><button class="btn primary" id="nf-ok">タイトルへ</button></div>`, false);
-  $('#nf-ok').onclick=()=>quitToTitle();
+  $('#nf-ok').onclick=()=>{ G.leaving=false; quitToTitle(); };
 }
-function netError(e){
-  const t=e&&e.type;
-  const msg = t==='network'||t==='server-error'||t==='socket-error' ? 'つなぎ役のサーバーに接続できませんでした。インターネット接続を確かめて、少し待ってからやり直してください。'
-            : t==='browser-incompatible' ? 'このブラウザはオンライン対戦に対応していません。'
-            : `接続でエラーが起きました（${t||'不明'}）。`;
-  netFail(msg);
-}
-async function hostRoom(){
-  try{ await loadPeer(); }catch(e){ openModal(`<h2>オンライン対戦</h2><p>オンライン機能を読み込めませんでした。インターネット接続を確かめてください。</p><div class="row"><button class="btn" onclick="closeModal()">閉じる</button></div>`); return; }
-  net.close(); newGame('net'); net.isHost=true;
+function hostRoom(){
+  newGame('net'); net.isHost=true;
+  const code=genCode();
   showLobby('部屋を準備しています…');
-  const code=genCode(); net.code=code;
-  const peer=new Peer(PREFIX+code); net.peer=peer;
-  peer.on('open',()=>showLobby('このコードを友だちに伝えてください。友だちが「部屋に入る」でつながると始まります。',code));
-  peer.on('connection',conn=>{
-    if(net.conn){ conn.on('open',()=>conn.close()); return; }
-    net.conn=conn; bindConn(conn);
-    conn.on('open',()=>{ net.send({type:'hello', N:G.N, ver:1}); toast('つながりました！'); goSecret(); });
-  });
-  peer.on('error',e=>{ if(e.type==='unavailable-id'){ hostRoom(); } else netError(e); });
+  net.open(code,()=>showLobby('このコードを友だちに伝えてください。友だちが「部屋に入る」でつながると始まります。',code));
 }
-async function joinRoom(code){
+function joinRoom(code){
   code=(code||'').trim().toUpperCase();
-  if(code.length<5){ toast('5文字の部屋コードを入れてください'); return; }
-  try{ await loadPeer(); }catch(e){ openModal(`<h2>オンライン対戦</h2><p>オンライン機能を読み込めませんでした。インターネット接続を確かめてください。</p><div class="row"><button class="btn" onclick="closeModal()">閉じる</button></div>`); return; }
-  net.close(); newGame('net'); net.isHost=false;
-  showLobby('部屋をさがしています…', '');
-  const peer=new Peer(); net.peer=peer;
-  peer.on('open',()=>{ const conn=peer.connect(PREFIX+code,{reliable:true}); net.conn=conn; bindConn(conn); });
-  peer.on('error',e=>{ if(e.type==='peer-unavailable') netFail('部屋が見つかりませんでした。コードを確かめてください。'); else netError(e); });
-}
-function bindConn(conn){
-  conn.on('data',onMsg);
-  conn.on('close',()=>netFail('相手との接続が切れました。'));
-  conn.on('error',e=>netError(e));
+  if(!/^[A-Z0-9]{5}$/.test(code)){ toast('5文字の部屋コードを入れてください'); return; }
+  newGame('net'); net.isHost=false;
+  showLobby('部屋をさがしています…','');
+  net.open(code,()=>{
+    net.send({type:'join'});
+    G.joinTimer=setTimeout(()=>netFail('部屋が見つかりませんでした。コードを確かめてください（部屋を作った人がまだ待っているかも確かめてください）。'),15000);
+  });
 }
 function maybeStart(){
   if(!net.isHost||!G.myReady||!G.oppReady) return;
@@ -1171,19 +1196,37 @@ function validAction(a){
   if(a.kind==='g') return Number.isInteger(a.g)&&a.g>=0&&a.g<(1<<G.N);
   return false;
 }
+// 1ラウンドのやり取り：提出の証拠(h) → 中身(a) → 相手の回路の答え(res)。送れるものはまとめて1通で送る
+function netPump(){
+  if(!G||G.mode!=='net'||G.over) return;
+  const m={type:'turn', round:G.round}; let any=false;
+  if(G.myAction&&!G.commitSent){ m.h=hashStr(G.myActStr+G.actSalt); G.commitSent=true; any=true; }
+  if(G.myAction&&G.commitSent&&G.oppCommit&&!G.actSent){ m.a=G.myActStr; m.salt=G.actSalt; G.actSent=true; any=true; }
+  if(G.oppAction&&!G.resSent){
+    const a=G.oppAction;
+    m.res={qr:a.kind==='q'?evalNode(a.c,G.mySecret,G.N):null, gr:a.kind==='g'?a.g===G.mySecret:null};
+    G.resSent=true; any=true;
+  }
+  if(any) net.send(m);
+}
 function onMsg(m){
-  if(!G||G.mode!=='net'||!m||typeof m!=='object') return;
-  // 次のラウンドの分が先に届いたら、ラウンドが進むまで取っておく
-  if(['commit','act','res'].includes(m.type)){
+  if(!G||G.mode!=='net'||G.leaving||!m||typeof m!=='object') return;
+  if(m.type==='turn'){
     if(G.over) return;
-    if(m.round>G.round){ G.netQueue.push(m); return; }
+    if(!G.round||m.round>G.round){ G.netQueue.push(m); return; }
     if(m.round!==G.round) return;
   }
   switch(m.type){
+    case 'join':
+      if(!net.isHost||net.peerId) return;
+      net.peerId=m.from;
+      net.send({type:'hello', to:m.from, N:G.N});
+      toast('つながりました！'); goSecret(); break;
     case 'hello':
-      if(net.isHost) return;
+      if(net.isHost||net.peerId) return;
       if(![3,4,5,6].includes(m.N)) return;
-      G.N=m.N; toast('つながりました！'); goSecret(); break;
+      clearTimeout(G.joinTimer);
+      net.peerId=m.from; G.N=m.N; toast('つながりました！'); goSecret(); break;
     case 'ready':
       G.oppHash=String(m.h); G.oppReady=true;
       if(!$('#scr-secret').classList.contains('hidden')) renderSecret();
@@ -1191,25 +1234,20 @@ function onMsg(m){
     case 'start':
       if(net.isHost) return;
       beginMatch(); break;
-    case 'commit':
-      if(G.oppCommit) return;
-      G.oppCommit=String(m.h); netProgress(); break;
-    case 'act': {
-      if(!G.oppCommit||G.oppAction) return;
-      if(hashStr(String(m.a)+String(m.salt))!==G.oppCommit){ netFail('相手の提出内容が、最初に送られた証拠と合いませんでした（不正の可能性）。'); return; }
-      let a; try{ a=JSON.parse(m.a); }catch(e){ return; }
-      if(!validAction(a)) return;
-      if(a.kind==='q') a.c=cleanNode(a.c);
-      G.oppAction=a;
-      net.send({type:'res', round:G.round,
-        qr: a.kind==='q' ? evalNode(a.c,G.mySecret,G.N) : null,
-        gr: a.kind==='g' ? a.g===G.mySecret : null});
-      renderAll(); tryResolve(); break;
+    case 'turn': {
+      if(m.h!=null&&!G.oppCommit) G.oppCommit=String(m.h);
+      if(m.a!=null&&G.oppCommit&&!G.oppAction){
+        if(hashStr(String(m.a)+String(m.salt))!==G.oppCommit){ netFail('相手の提出内容が、先に送られた証拠と合いませんでした（不正の可能性）。'); return; }
+        let a; try{ a=JSON.parse(m.a); }catch(e){ return; }
+        if(!validAction(a)) return;
+        if(a.kind==='q') a.c=cleanNode(a.c);
+        G.oppAction=a;
+      }
+      if(m.res&&typeof m.res==='object'&&!G.oppRes){
+        if(!(G.myAction&&G.myAction.kind==='q'&&m.res.qr!==0&&m.res.qr!==1)) G.oppRes=m.res;
+      }
+      netPump(); renderAll(); tryResolve(); break;
     }
-    case 'res':
-      if(G.oppRes) return;
-      if(G.myAction&&G.myAction.kind==='q'&&m.qr!==0&&m.qr!==1) return;
-      G.oppRes=m; tryResolve(); break;
     case 'reveal':
       if(!G.over||!Number.isInteger(m.s)) return;
       G.oppSecret=m.s; G.verified=verifyOpp(m.s,String(m.salt));
@@ -1220,6 +1258,8 @@ function onMsg(m){
       if(G.wantAgain) doRematch();
       else{ toast('相手がもう一度遊びたがっています'); if(!$('#modal').classList.contains('hidden')) showResult(); }
       break;
+    case 'bye':
+      netFail('相手が対戦をやめました。'); break;
   }
 }
 $('#b-copy').onclick=async()=>{ try{ await navigator.clipboard.writeText(net.code); toast('コピーしました'); }catch(e){ toast('コピーできませんでした'); } };

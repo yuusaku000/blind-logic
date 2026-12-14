@@ -269,6 +269,31 @@ h3{font-size:16px;color:var(--dim)}
   .code{font-size:40px}
 }
 .pl{min-width:0}
+/* 特殊カード */
+.sp-pick{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;width:100%;max-width:560px}
+.spcard{font:inherit;color:var(--text);background:linear-gradient(180deg,#2a2236,#17131f);border:2px solid #8a6cc4;border-radius:12px;padding:10px;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:4px;text-align:center;transition:transform .1s}
+.spcard:hover:not(:disabled){transform:translateY(-3px)}
+.spcard:disabled{cursor:not-allowed;opacity:.5}
+.spcard.sel{border-color:var(--on);box-shadow:0 0 0 3px rgba(255,191,74,.35);background:linear-gradient(180deg,#3a2f22,#1d1712)}
+.spcard .spi{font-size:26px;line-height:1}
+.spcard .sps{font-size:13px;color:var(--dim);line-height:1.5}
+.spcard.mini{flex-direction:row;padding:6px 10px;gap:6px;min-height:48px}
+.spcard.mini .spi{font-size:20px}
+.sp-area{display:flex;flex-direction:column;gap:6px;min-width:0}
+.sp-area.hidden{display:none}
+.sp-title{font-size:13px;color:#c9b3f0}
+.sp-row{display:flex;gap:8px;flex-wrap:wrap}
+.sp-help{font-size:13px;color:var(--dim);max-width:340px}
+.sp-swap{display:flex;gap:6px;flex-wrap:wrap;align-items:center;font-size:14px}
+.sptag{font-size:13px;color:#c9b3f0}
+.spline{color:#c9b3f0}
+.entry.sp{border-left-color:#8a6cc4}
+.gate.hid,.leaf.hid{outline:3px dashed #c9b3f0;outline-offset:2px}
+.blinding .gate,.blinding .leaf{cursor:crosshair}
+#lobby-msg{white-space:pre-line;text-align:center}
+#sp-pick-wrap{display:flex;flex-direction:column;align-items:center;width:100%}
+#sp-pick-wrap.hidden{display:none}
+@media(max-width:560px){.sp-pick{grid-template-columns:1fr}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
 </head>
@@ -292,12 +317,13 @@ h3{font-size:16px;color:var(--dim)}
       <button class="btn" id="b-rules">📖 遊び方（はじめての方へ）</button>
     </div>
     <div class="settings panel">
-      <h3>設定</h3>
+      <h3>CPU対戦の設定</h3>
       <div class="set"><span>秘密のビット数</span><div class="seg" data-key="N"></div></div>
       <div class="set"><span>CPUの強さ</span><div class="seg" data-key="level"></div></div>
-      <div class="set"><span>ヒント表示</span><div class="seg" data-key="hint"></div></div>
+      <div class="set"><span>候補の表示</span><div class="seg" data-key="hint"></div></div>
+      <div class="set"><span>特殊カード</span><div class="seg" data-key="sp"></div></div>
       <div class="set"><span>効果音</span><div class="seg" data-key="sound"></div></div>
-      <p class="note">ヒント表示：「候補数」＝まだありえる秘密の数だけ表示。「くわしく」＝候補の一覧と、回路を送ったときの効果も表示。<br>オンライン対戦では、部屋を作った人のビット数が使われます。</p>
+      <p class="note">候補の表示：「隠す」＝候補の数も出さず、全部自分で推理。「数だけ」＝まだありえる秘密の数を表示。「くわしく」＝候補の一覧と、回路を送ったときの効果も表示。<br>オンライン対戦のルールは、「部屋を作る」を押したときに決めます。</p>
     </div>
   </div>
 </section>
@@ -319,11 +345,15 @@ h3{font-size:16px;color:var(--dim)}
     <h2>あなたの秘密を決める</h2>
     <p class="dim">ランプを押すと 0 / 1 が切り替わります。相手には見えません。</p>
     <div id="secret-lamps" class="bits"></div>
-    <div class="row">
-      <button class="btn" id="b-rand">ランダム</button>
-      <button class="btn primary" id="b-secret-ok">これで決定</button>
+    <button class="btn" id="b-rand">ランダム</button>
+    <div id="sp-pick-wrap">
+      <h3 style="margin:8px 0 4px">特殊カードを 2 枚えらぶ</h3>
+      <p class="dim" style="margin:0 0 8px;font-size:14px">どれを選んだかは相手に秘密。1枚につき1回だけ使えます。</p>
+      <div id="sp-pick" class="sp-pick"></div>
     </div>
+    <button class="btn primary big" id="b-secret-ok">これで決定</button>
     <p id="secret-status" class="dim"></p>
+    <p id="secret-rules" class="dim" style="font-size:13px;margin:0"></p>
     <button class="btn ghost" id="b-secret-back">タイトルへ</button>
   </div>
 </section>
@@ -347,10 +377,12 @@ h3{font-size:16px;color:var(--dim)}
       <div class="hand" id="hand"></div>
       <div class="deckinfo" id="deckinfo"></div>
     </div>
+    <div class="sp-area" id="sp-area"></div>
     <div class="actions">
       <button class="btn" id="b-clear">クリア</button>
       <button class="btn primary" id="b-send">回路を送る</button>
       <button class="btn warn" id="b-guess">答える</button>
+      <button class="btn ghost" id="b-pass" title="何もせずにこのラウンドを終える（手札をためる）">パス</button>
     </div>
   </footer>
   <button class="btn ghost small quit" id="b-quit" aria-label="メニュー">≡ メニュー</button>
@@ -370,14 +402,24 @@ const GATES = {
   XNOR: {n:2, f:(a,b)=>1-(a^b)},
   NOT:  {n:1, f:(a)=>1-a},
 };
-const DECK_RECIPE = {AND:4, OR:4, XOR:3, XNOR:2, NAND:3, NOR:3, NOT:3};
+const BIN_GATES=['AND','OR','XOR','NAND','NOR','XNOR'];
+// 山札：かんたんなゲート（AND・OR・NOT）を多め、複雑なゲートは少なめ（約3割）
+const DECK_RECIPE = {AND:6, OR:6, NOT:4, XOR:2, NAND:2, NOR:2, XNOR:1};
+const SPECIALS = {
+  blind: {name:'目かくし',   icon:'🙈', short:'回路の1か所（ゲートか入力）を、相手には「？」で見せる', needQ:true},
+  mirror:{name:'ミラー遮断', icon:'🪞', short:'この回路の「自分の秘密での答え」を相手に見せない', needQ:true},
+  swap:  {name:'すり替え',   icon:'🔀', short:'自分の秘密のビット2つを入れ替える（場所は相手に秘密）', needQ:false},
+  count: {name:'カウント',   icon:'🔢', short:'相手の秘密に「1」がいくつあるかを、自分だけが知る', needQ:false},
+};
 const VARS = 'ABCDEF';
-const HAND = 5;   // 手札の枚数
-const MAXG = 3;   // 1つの回路に使えるゲートの数
+const DEFAULT_RULES = {N:4, hint:1, sp:true, hand:5, maxG:3};
 
 function isGate(g){ return Object.prototype.hasOwnProperty.call(GATES, g); }
+function samePath(a,b){ return !!a&&!!b&&a.length===b.length&&a.every((x,i)=>x===b[i]); }
 function bitOf(s,k,N){ return (s>>(N-1-k))&1; }
 function bitsStr(s,N){ let o=''; for(let k=0;k<N;k++) o+=bitOf(s,k,N); return o; }
+function popcount(s){ let c=0; while(s){ c+=s&1; s>>=1; } return c; }
+function swapBits(s,i,j,N){ const a=bitOf(s,i,N), b=bitOf(s,j,N); if(a===b) return s; return s^(1<<(N-1-i))^(1<<(N-1-j)); }
 function evalNode(n,s,N){
   if(n.t==='var') return bitOf(s,n.v,N);
   if(n.t==='gate'){
@@ -394,11 +436,32 @@ function cleanNode(n){
   if(n.t==='gate') return {t:'gate', g:n.g, c:n.c.map(cleanNode)};
   return {t:'empty'};
 }
-function exprStr(n,top=true){
+function getNode(n,path){ for(const i of path){ if(!n||n.t!=='gate'||!n.c[i]) return null; n=n.c[i]; } return n; }
+function replaceAt(n,path,node){
+  if(!path.length) return node;
+  return {...n, c:n.c.map((c,i)=>i===path[0]?replaceAt(c,path.slice(1),node):c)};
+}
+// 目かくしできるのは「入力」か「2入力ゲート」だけ（NOT は形で分かってしまうため）
+function canHide(node){ return !!node&&(node.t==='var'||(node.t==='gate'&&GATES[node.g].n===2)); }
+function hidePaths(n,path=[],out=[]){
+  if(canHide(n)) out.push(path);
+  if(n.t==='gate') n.c.forEach((c,i)=>hidePaths(c,[...path,i],out));
+  return out;
+}
+// 隠された場所に入りうるもの全部で、回路の候補を作る
+function expandHidden(c,hide,N){
+  const n=getNode(c,hide);
+  if(!n) return [c];
+  if(n.t==='var') return Array.from({length:N},(_,v)=>replaceAt(c,hide,{t:'var',v}));
+  return BIN_GATES.map(g=>replaceAt(c,hide,{...n,g}));
+}
+// mask=true のとき、hide の場所を「？」で書く
+function exprStr(n,hide=null,mask=false,path=[],top=true){
   if(n.t==='empty') return '□';
-  if(n.t==='var') return VARS[n.v];
-  if(n.g==='NOT'){ const s='NOT '+exprStr(n.c[0],false); return top?s:'('+s+')'; }
-  const s=exprStr(n.c[0],false)+' '+n.g+' '+exprStr(n.c[1],false);
+  const h=hide&&samePath(path,hide);
+  if(n.t==='var') return h&&mask ? '？' : VARS[n.v];
+  if(n.g==='NOT'){ const s='NOT '+exprStr(n.c[0],hide,mask,[...path,0],false); return top?s:'('+s+')'; }
+  const s=exprStr(n.c[0],hide,mask,[...path,0],false)+' '+(h&&mask?'？':n.g)+' '+exprStr(n.c[1],hide,mask,[...path,1],false);
   return top?s:'('+s+')';
 }
 function validNode(n,N,d=0){
@@ -407,7 +470,7 @@ function validNode(n,N,d=0){
   if(n.t==='gate'){ if(!isGate(n.g)) return false; const g=GATES[n.g]; return Array.isArray(n.c)&&n.c.length===g.n&&n.c.every(c=>validNode(c,N,d+1)); }
   return false;
 }
-// checks: [{c:回路, r:答え}]、excludes: はずれと分かった値
+// checks: [{c:回路, r:答え}]、excludes: はずれと分かった値（テスト用に残している）
 function filterCands(N,checks,excludes){
   const out=[];
   for(let s=0;s<(1<<N);s++){
@@ -415,6 +478,31 @@ function filterCands(N,checks,excludes){
     if(checks.every(q=>evalNode(q.c,s,N)===q.r)) out.push(s);
   }
   return out;
+}
+// viewer（'me'/'opp'）から見た、target（'me'/'opp'）の秘密の候補。記録を順に追って絞る
+// 記録の q: rMe/rOpp＝それぞれの秘密での答え、hide＝目かくしの場所、mirror＝ミラー遮断
+function knowledge(N,log,target,viewer){
+  let K=Array.from({length:1<<N},(_,s)=>s);
+  for(const e of log){
+    if(e.kind==='q'){
+      if(e.mirror&&e.by===target) continue;
+      const r = target==='opp' ? e.rOpp : e.rMe;
+      if(r==null) continue;
+      const cs = (e.hide&&viewer!==e.by) ? expandHidden(e.circuit,e.hide,N) : [e.circuit];
+      K=K.filter(s=>cs.some(c=>evalNode(c,s,N)===r));
+    }else if(e.kind==='g'){
+      if(e.by===viewer&&!e.ok) K=K.filter(s=>s!==e.guess);
+    }else if(e.kind==='cnt'){
+      if(e.by===viewer&&e.value!=null) K=K.filter(s=>popcount(s)===e.value);
+    }else if(e.kind==='swap'){
+      if(e.by===target){
+        const set=new Set();
+        for(const s of K) for(let i=0;i<N;i++) for(let j=i+1;j<N;j++) set.add(swapBits(s,i,j,N));
+        K=[...set].sort((a,b)=>a-b);
+      }
+    }
+  }
+  return K;
 }
 function splitInfo(c,cands,N){
   let ones=0; for(const s of cands) ones+=evalNode(c,s,N);
@@ -446,30 +534,42 @@ function randomCircuit(hand,N,maxG,rng){
   return build(cards);
 }
 // CPUの一手。candOpp=CPUが考える相手の秘密の候補、candMe=相手から見たCPUの秘密の候補
-function aiChoose({N,hand,secret,candOpp,candMe,level,rng,maxG}){
+// 返り値：{type:'query'|'guess'|'pass', circuit, guess, sp:{kind, hide, pair}}
+function aiChoose({N,hand,secret,candOpp,candMe,level,rng,maxG,specials=[]}){
   const pick=a=>a[Math.floor(rng()*a.length)];
-  if(candOpp.length===1) return {type:'guess', guess:candOpp[0]};
-  if(level==='easy'){
-    if(candOpp.length<=2 && rng()<0.7) return {type:'guess', guess:pick(candOpp)};
+  let act=null;
+  if(candOpp.length===1) act={type:'guess', guess:candOpp[0]};
+  else if(level==='easy'){
+    if(candOpp.length<=2 && rng()<0.7) act={type:'guess', guess:pick(candOpp)};
   }else{
-    if(candOpp.length===2) return {type:'guess', guess:pick(candOpp)};
-    // 相手があと一手で当てそうなら、賭けに出る
-    if(candMe.length===1) return {type:'guess', guess:pick(candOpp)};
-    if(level==='hard' && candMe.length===2 && candOpp.length<=4) return {type:'guess', guess:pick(candOpp)};
+    // 2択まで絞れた／相手がもう当てそう → 当てにいく（同時に当たれば引き分け）
+    if(candOpp.length===2||candMe.length===1) act={type:'guess', guess:pick(candOpp)};
+    else if(level==='hard'&&candMe.length===2&&candOpp.length<=4) act={type:'guess', guess:pick(candOpp)};
   }
-  const M={easy:20, normal:300, hard:1500}[level]||300;
-  const lam={easy:0, normal:0.6, hard:1.0}[level] ?? 0.6;
-  let best=null, bs=-1e9;
-  for(let i=0;i<M;i++){
-    const c=randomCircuit(hand,N,maxG,rng); if(!c) break;
-    const H=splitInfo(c,candOpp,N).H;
-    const L=leakOf(c,candMe,secret,N);
-    let sc=H-lam*L-0.03*countGates(c);
-    if(level==='easy') sc+=rng()*0.9;
-    if(sc>bs){ bs=sc; best=c; }
+  if(!act){
+    const M={easy:20, normal:300, hard:1500}[level]||300;
+    const lam={easy:0, normal:0.6, hard:1.0}[level] ?? 0.6;
+    let best=null, bs=-1e9, bestL=0;
+    for(let i=0;i<M;i++){
+      const c=randomCircuit(hand,N,maxG,rng); if(!c) break;
+      const H=splitInfo(c,candOpp,N).H, L=leakOf(c,candMe,secret,N);
+      let sc=H-lam*L-0.08*countGates(c);   // カードは毎ラウンド1枚しか増えないので節約する
+      if(level==='easy') sc+=rng()*0.9;
+      if(sc>bs){ bs=sc; best=c; bestL=L; }
+    }
+    if(best&&splitInfo(best,candOpp,N).H>0) act={type:'query', circuit:best, leak:bestL};
+    else act = candOpp.length<=4 ? {type:'guess', guess:pick(candOpp)} : {type:'pass'};
   }
-  if(!best) return {type:'guess', guess:pick(candOpp)};
-  return {type:'query', circuit:best};
+  // 特殊カード（1ラウンドに1枚まで）
+  const has=k=>specials.includes(k);
+  if(level!=='easy'||rng()<0.35){
+    const diff=[]; for(let i=0;i<N;i++) for(let j=i+1;j<N;j++) if(bitOf(secret,i,N)!==bitOf(secret,j,N)) diff.push([i,j]);
+    if(has('swap')&&candMe.length<=4&&diff.length) act.sp={kind:'swap', pair:pick(diff)};
+    else if(has('count')&&candOpp.length>=6) act.sp={kind:'count'};
+    else if(act.type==='query'&&has('mirror')&&act.leak>=0.6) act.sp={kind:'mirror'};
+    else if(act.type==='query'&&has('blind')&&act.leak>=0.4){ const hp=hidePaths(act.circuit); if(hp.length) act.sp={kind:'blind', hide:pick(hp)}; }
+  }
+  return act;
 }
 function hashStr(str){
   let h1=0xdeadbeef, h2=0x41c6ce57;
@@ -485,13 +585,14 @@ const PREFIX='blindlogic-v1-';
 const LEVEL_NAME={easy:'やさしい', normal:'ふつう', hard:'つよい'};
 
 // ---------- 設定 ----------
-let S={N:4, level:'normal', hint:1, sound:true};
+let S={N:4, level:'normal', hint:1, sp:true, sound:true};
 try{ Object.assign(S, JSON.parse(localStorage.getItem('blindlogic-settings')||'{}')); }catch(e){}
 function saveS(){ try{ localStorage.setItem('blindlogic-settings', JSON.stringify(S)); }catch(e){} }
 const SEG_OPTS={
   N:[[3,'3'],[4,'4'],[5,'5'],[6,'6']],
   level:[['easy','やさしい'],['normal','ふつう'],['hard','つよい']],
-  hint:[[0,'なし'],[1,'候補数'],[2,'くわしく']],
+  hint:[[0,'隠す'],[1,'数だけ'],[2,'くわしく']],
+  sp:[[true,'あり'],[false,'なし']],
   sound:[[true,'オン'],[false,'オフ']],
 };
 function renderSettings(){
@@ -554,52 +655,45 @@ function show(id){ document.querySelectorAll('.screen').forEach(e=>e.classList.t
 // ---------- ゲームの状態 ----------
 let G=null;
 let cardSeq=1;
-function newGame(mode){
-  G={mode, N:S.N, hint:S.hint, mySecret:0, log:[], turn:null, over:false, pending:false,
-     build:{t:'empty'}, active:[], me:null, cpu:null, lastView:null,
+const HINT_NAME=['隠す','数だけ','くわしく'];
+function rulesText(r){ return `ビット数 ${r.N}・候補の表示：${HINT_NAME[r.hint]}・特殊カード ${r.sp?'あり':'なし'}・最初の手札 ${r.hand}枚・1回路のゲート ${r.maxG}枚まで`; }
+function newGame(mode,rules){
+  const R={...DEFAULT_RULES, ...(rules||{})};
+  G={mode, rules:R, N:R.N, hint:R.hint, mySecret:0, mySecret0:0, mySwaps:[], log:[], over:false,
+     build:{t:'empty'}, active:[], me:null, cpu:null, round:0, lastRound:null, viewRound:false,
      myReady:false, oppReady:false, oppHash:null, salt:null, oppSecret:null, verified:null,
-     wantAgain:false, oppWantAgain:false, leaving:false, cpuTimer:null, joinTimer:null, netQueue:[]};
+     wantAgain:false, oppWantAgain:false, leaving:false, cpuTimer:null, joinTimer:null, netQueue:[],
+     spPick:[], spLeft:[], oppSpLeft:0, armed:null, hide:null, swapSel:[]};
 }
-function newCards(){ const p={deck:makeDeck(Math.random).map(g=>({id:cardSeq++, g})), hand:[], discard:[]}; drawTo(p); return p; }
-function drawTo(p){
-  while(p.hand.length<HAND){
-    if(!p.deck.length){ if(!p.discard.length) break; p.deck=shuffle(p.discard,Math.random); p.discard=[]; }
-    p.hand.push(p.deck.pop());
-  }
+function setRules(R){ G.rules=R; G.N=R.N; G.hint=R.hint; }
+function newCards(){ const p={deck:makeDeck(Math.random).map(g=>({id:cardSeq++, g})), hand:[], discard:[]}; for(let i=0;i<G.rules.hand;i++) draw1(p); return p; }
+function draw1(p){
+  if(!p.deck.length){ if(!p.discard.length) return; p.deck=shuffle(p.discard,Math.random); p.discard=[]; }
+  p.hand.push(p.deck.pop());
 }
-function useCards(p,ids){ for(const id of ids){ const i=p.hand.findIndex(c=>c.id===id); if(i>=0) p.discard.push(...p.hand.splice(i,1)); } drawTo(p); }
-
+function useCards(p,ids){ for(const id of ids){ const i=p.hand.findIndex(c=>c.id===id); if(i>=0) p.discard.push(...p.hand.splice(i,1)); } }
 // 自分から見た「相手の秘密の候補」と、相手から見た「自分の秘密の候補」
-function candOpp(){
-  return filterCands(G.N, G.log.filter(e=>e.kind==='q').map(e=>({c:e.circuit, r:e.rOpp})),
-    G.log.filter(e=>e.kind==='g'&&e.by==='me'&&!e.ok).map(e=>e.guess));
-}
-function candMe(){
-  return filterCands(G.N, G.log.filter(e=>e.kind==='q').map(e=>({c:e.circuit, r:e.rMe})),
-    G.log.filter(e=>e.kind==='g'&&e.by==='opp'&&!e.ok).map(e=>e.guess));
-}
+function candOpp(){ return knowledge(G.N,G.log,'opp','me'); }
+function candMe(){ return knowledge(G.N,G.log,'me','opp'); }
 function canAct(){ return !!(G && G.me && !G.over && !G.myAction && !G.viewRound); }
 function oppName(){ return G.mode==='cpu' ? `CPU（${LEVEL_NAME[G.cpu.level]}）` : '相手'; }
+function maxG(){ return G.rules.maxG; }
+function oppSpLeftNum(){ return G.mode==='cpu' ? (G.cpu.spLeft||[]).length : G.oppSpLeft; }
 
 // ---------- 回路の組み立て ----------
-function getAt(path){ let n=G.build; for(const i of path) n=n.c[i]; return n; }
-function setAt(path,node){
-  if(!path.length){ G.build=node; return; }
-  let n=G.build; for(let i=0;i<path.length-1;i++) n=n.c[path[i]];
-  n.c[path[path.length-1]]=node;
-}
+function getAt(path){ return getNode(G.build,path); }
+function setAt(path,node){ G.build=replaceAt(G.build,path,node); }
 function firstEmpty(n,path=[]){
   if(n.t==='empty') return path;
   if(n.t==='gate') for(let i=0;i<n.c.length;i++){ const p=firstEmpty(n.c[i],[...path,i]); if(p) return p; }
   return null;
 }
 function parsePath(p){ return p==='' ? [] : p.split('.').map(Number); }
-function samePath(a,b){ return a&&b&&a.length===b.length&&a.every((x,i)=>x===b[i]); }
 function placeNode(node){
   if(!canAct()) return;
-  if(!G.active || getAt(G.active).t!=='empty'){ G.active=firstEmpty(G.build); }
+  if(!G.active || !getAt(G.active) || getAt(G.active).t!=='empty'){ G.active=firstEmpty(G.build); }
   if(!G.active){ toast('空いている「＋」がありません'); return; }
-  if(node.t==='gate' && countGates(G.build)>=MAXG){ toast(`ゲートは${MAXG}枚までです`); return; }
+  if(node.t==='gate' && countGates(G.build)>=maxG()){ toast(`ゲートは${maxG()}枚までです`); return; }
   setAt(G.active,node);
   G.active=firstEmpty(G.build);
   SFX.place(); renderAll();
@@ -611,35 +705,50 @@ function placeCard(id){
 }
 function removeAt(path){
   if(!canAct()) return;
-  setAt(path,{t:'empty'}); G.active=path; SFX.remove(); renderAll();
+  setAt(path,{t:'empty'}); G.active=path;
+  if(G.hide&&!canHide(getAt(G.hide))) G.hide=null;
+  SFX.remove(); renderAll();
 }
 
 // ---------- 対戦の流れ ----------
 function goSecret(){
   G.mySecret=Math.floor(Math.random()*(1<<G.N));
-  G.myReady=false;
+  G.myReady=false; G.spPick=[];
   show('scr-secret'); renderSecret();
 }
 function renderSecret(){
-  const locked=G.myReady;
+  const locked=G.myReady, sp=G.rules.sp;
   $('#secret-lamps').innerHTML=bitsHtml(G.mySecret,G.N,{btn:!locked,cls:'lg'});
-  $('#b-rand').disabled=locked; $('#b-secret-ok').disabled=locked;
+  $('#sp-pick-wrap').classList.toggle('hidden',!sp);
+  if(sp) $('#sp-pick').innerHTML=Object.keys(SPECIALS).map(k=>`<button class="spcard ${G.spPick.includes(k)?'sel':''}" data-sp="${k}" ${locked?'disabled':''} aria-pressed="${G.spPick.includes(k)}"><span class="spi">${SPECIALS[k].icon}</span><b>${SPECIALS[k].name}</b><span class="sps">${SPECIALS[k].short}</span></button>`).join('');
+  $('#b-rand').disabled=locked;
+  $('#b-secret-ok').disabled=locked||(sp&&G.spPick.length!==2);
   let st='';
-  if(G.mode==='net'){
-    st = locked ? (G.oppReady?'はじめます…':'相手が秘密を決めるのを待っています…') : (G.oppReady?'相手はもう決めました。':'');
-    st += ` （ビット数：${G.N}）`;
-  }
-  $('#secret-status').textContent=st;
+  if(sp&&!locked&&G.spPick.length!==2) st=`特殊カードを あと ${2-G.spPick.length} 枚 えらんでください。`;
+  if(G.mode==='net') st+= locked ? (G.oppReady?' はじめます…':' 相手が決めるのを待っています…') : (G.oppReady?' 相手はもう決めました。':'');
+  $('#secret-status').textContent=st.trim();
+  $('#secret-rules').textContent='ルール：'+rulesText(G.rules);
 }
 $('#secret-lamps').addEventListener('click',e=>{
   const b=e.target.closest('[data-bit]'); if(!b||G.myReady) return;
   G.mySecret^=1<<(G.N-1-(+b.dataset.bit)); SFX.click(); renderSecret();
 });
+$('#sp-pick').addEventListener('click',e=>{
+  const b=e.target.closest('[data-sp]'); if(!b||G.myReady) return;
+  const k=b.dataset.sp, i=G.spPick.indexOf(k);
+  if(i>=0) G.spPick.splice(i,1);
+  else if(G.spPick.length<2) G.spPick.push(k);
+  else{ toast('2枚までです（外してから選び直してください）'); return; }
+  SFX.click(); renderSecret();
+});
 $('#b-rand').onclick=()=>{ G.mySecret=Math.floor(Math.random()*(1<<G.N)); SFX.click(); renderSecret(); };
 $('#b-secret-ok').onclick=()=>{
+  if(G.rules.sp&&G.spPick.length!==2) return;
   SFX.place();
+  G.mySecret0=G.mySecret; G.mySwaps=[];
   if(G.mode==='cpu'){
     G.cpu.secret=Math.floor(Math.random()*(1<<G.N));
+    G.cpu.sp=G.rules.sp ? shuffle(Object.keys(SPECIALS),Math.random).slice(0,2) : [];
     beginMatch();
     return;
   }
@@ -650,11 +759,13 @@ $('#b-secret-ok').onclick=()=>{
 };
 $('#b-secret-back').onclick=()=>quitToTitle();
 
-// ラウンド制：2人が同時に「回路」か「答え」を提出し、そろったらいっせいに公開する
+// ラウンド制：2人が同時に「回路」「答え」「パス」のどれかを提出し、そろったらいっせいに公開する
 function beginMatch(){
   G.log=[]; G.over=false; G.oppSecret=null; G.verified=null; G.winner=null;
   G.wantAgain=false; G.oppWantAgain=false;
-  G.me=newCards(); if(G.mode==='cpu') G.cpu.cards=newCards();
+  G.me=newCards();
+  if(G.mode==='cpu'){ G.cpu.cards=newCards(); G.cpu.spLeft=[...G.cpu.sp]; }
+  G.spLeft=G.rules.sp?[...G.spPick]:[]; G.oppSpLeft=G.rules.sp?2:0; G.oppSpUsed=[];
   G.round=0; G.lastRound=null; G.viewRound=false; G.netQueue=G.netQueue||[];
   show('scr-game');
   toast('ラウンド 1：2人同時に行動を選びます',1800);
@@ -663,31 +774,54 @@ function beginMatch(){
 function startRound(){
   if(G.over) return;
   G.round++;
+  if(G.round>1){ draw1(G.me); if(G.mode==='cpu') draw1(G.cpu.cards); }   // 毎ラウンド1枚引く
   G.myAction=null; G.oppAction=null; G.oppCommit=null; G.oppRes=null; G.commitSent=false; G.actSent=false; G.resSent=false; G.actSalt=null;
-  G.build={t:'empty'}; G.active=[];
+  G.build={t:'empty'}; G.active=[]; G.armed=null; G.hide=null; G.swapSel=[];
   renderAll();
   if(G.mode==='cpu') scheduleCpu();
   else{ const q=G.netQueue; G.netQueue=[]; q.forEach(onMsg); }
 }
+// 準備した特殊カードを行動にくっつける。使えないときは false
+function buildSpecial(kind){
+  const k=G.armed; if(!k) return null;
+  if(SPECIALS[k].needQ&&kind!=='q'){ toast(`「${SPECIALS[k].name}」は回路といっしょに使います`); return false; }
+  if(k==='blind'){ if(!G.hide||!canHide(getAt(G.hide))){ toast('回路の中で、隠したいゲートか入力を押してください'); return false; } return {kind:'blind', hide:G.hide}; }
+  if(k==='swap'){ if(G.swapSel.length!==2){ toast('入れ替える2つのビットを選んでください'); return false; } const [i,j]=[...G.swapSel].sort((a,b)=>a-b); return {kind:'swap', pair:[i,j]}; }
+  return {kind:k};
+}
 function sendQuery(){
   if(!canAct()||!isComplete(G.build)||countGates(G.build)<1) return;
+  const sp=buildSpecial('q'); if(sp===false) return;
   const c=cleanNode(G.build);
   useCards(G.me,collectIds(G.build));
   G.build={t:'empty'}; G.active=[];
   SFX.place();
-  submitAction({kind:'q', c, r:evalNode(c,G.mySecret,G.N)});
+  submitAction({kind:'q', c, r:evalNode(c,G.mySecret,G.N), sp});
 }
 function submitGuess(g){
-  closeModal();
   if(!canAct()) return;
+  const sp=buildSpecial('g'); if(sp===false) return;
+  closeModal(); SFX.place();
+  submitAction({kind:'g', g, sp});
+}
+function submitPass(){
+  if(!canAct()) return;
+  const sp=buildSpecial('p'); if(sp===false) return;
   SFX.place();
-  submitAction({kind:'g', g});
+  submitAction({kind:'p', sp});
 }
 function submitAction(act){
+  if(act.sp){ const i=G.spLeft.indexOf(act.sp.kind); if(i>=0) G.spLeft.splice(i,1); }
+  G.armed=null; G.hide=null; G.swapSel=[];
   G.myAction=act;
   if(G.mode==='net'){
+    // 相手に送る中身（すり替えの場所は送らない／ミラー遮断なら自分の答えは送らない）
+    const pub={kind:act.kind};
+    if(act.kind==='q'){ pub.c=act.c; if(!(act.sp&&act.sp.kind==='mirror')) pub.r=act.r; }
+    if(act.kind==='g') pub.g=act.g;
+    if(act.sp){ pub.sp=act.sp.kind; if(act.sp.kind==='blind') pub.hide=act.sp.hide; }
     G.actSalt=Math.random().toString(36).slice(2)+Date.now().toString(36);
-    G.myActStr=JSON.stringify(act);
+    G.myActStr=JSON.stringify(pub);
     netPump();
   }
   renderAll(); tryResolve();
@@ -695,39 +829,58 @@ function submitAction(act){
 function tryResolve(){
   if(G.over||!G.myAction||!G.oppAction) return;
   if(G.mode==='net'&&!G.oppRes) return;
-  const my=G.myAction, op=G.oppAction, R=G.round, entries=[];
+  const my=G.myAction, op=G.oppAction, R=G.round, E=[], cpu=G.mode==='cpu';
+  const mySp=my.sp?my.sp.kind:null, opSp=op.sp||null;
   let meOk=false, oppOk=false;
+  // 自分の行動
   if(my.kind==='q'){
-    const rOpp = G.mode==='cpu' ? evalNode(my.c,G.cpu.secret,G.N) : G.oppRes.qr;
-    entries.push({kind:'q', by:'me', circuit:my.c, rMe:my.r, rOpp, round:R});
-  }else{
-    meOk = G.mode==='cpu' ? my.g===G.cpu.secret : G.oppRes.gr===true;
-    entries.push({kind:'g', by:'me', guess:my.g, ok:meOk, round:R});
-  }
+    const rOpp = cpu ? evalNode(my.c,G.cpu.secret,G.N) : G.oppRes.qr;
+    E.push({kind:'q', by:'me', circuit:my.c, rMe:my.r, rOpp, round:R, mirror:mySp==='mirror', hide:mySp==='blind'?my.sp.hide:null});
+  }else if(my.kind==='g'){
+    meOk = cpu ? my.g===G.cpu.secret : G.oppRes.gr===true;
+    E.push({kind:'g', by:'me', guess:my.g, ok:meOk, round:R});
+  }else E.push({kind:'p', by:'me', round:R});
+  // 相手の行動
   if(op.kind==='q'){
-    entries.push({kind:'q', by:'opp', circuit:op.c, rMe:evalNode(op.c,G.mySecret,G.N), rOpp:op.r, round:R});
-  }else{
+    E.push({kind:'q', by:'opp', circuit:op.c, rMe:evalNode(op.c,G.mySecret,G.N), rOpp:opSp==='mirror'?null:op.r, round:R, mirror:opSp==='mirror', hide:opSp==='blind'?op.hide:null});
+  }else if(op.kind==='g'){
     oppOk = op.g===G.mySecret;
-    entries.push({kind:'g', by:'opp', guess:op.g, ok:oppOk, round:R});
-  }
-  G.log.push(...entries);
-  G.lastRound={round:R, entries, fresh:true};
+    E.push({kind:'g', by:'opp', guess:op.g, ok:oppOk, round:R});
+  }else E.push({kind:'p', by:'opp', round:R});
+  // カウント（すり替えより前の秘密で数える）
+  if(mySp==='count') E.push({kind:'cnt', by:'me', value: cpu ? popcount(G.cpu.secret) : G.oppRes.cnt, round:R});
+  if(opSp==='count') E.push({kind:'cnt', by:'opp', value:popcount(G.mySecret), round:R});
+  // すり替え（ラウンドの最後に効く）
+  if(mySp==='swap'){ const [i,j]=my.sp.pair; G.mySecret=swapBits(G.mySecret,i,j,G.N); G.mySwaps.push({round:R,i,j}); E.push({kind:'swap', by:'me', pair:[i,j], round:R}); }
+  if(opSp==='swap'){ if(cpu){ const [i,j]=op.pair; G.cpu.secret=swapBits(G.cpu.secret,i,j,G.N); } E.push({kind:'swap', by:'opp', round:R}); }
+  if(opSp&&!cpu) G.oppSpLeft=Math.max(0,G.oppSpLeft-1);
+  G.log.push(...E);
+  G.lastRound={round:R, entries:E, fresh:true};
   if(meOk) G.oppSecret=my.g;
   if(meOk||oppOk){ endGame(meOk&&oppOk?'draw':meOk?'me':'opp'); return; }
-  if(my.kind==='q') (entries[0].rOpp?SFX.one:SFX.zero)(); else SFX.wrong();
+  if(my.kind==='q'&&E[0].rOpp!=null) (E[0].rOpp?SFX.one:SFX.zero)(); else if(my.kind==='g') SFX.wrong(); else SFX.turn();
   G.viewRound=true;
   startRound();
 }
 function scheduleCpu(){ clearTimeout(G.cpuTimer); G.cpuTimer=setTimeout(cpuAct, 900+Math.random()*900); }
 function cpuAct(){
   if(!G||G.over||G.mode!=='cpu'||G.oppAction) return;
-  const a=aiChoose({N:G.N, hand:G.cpu.cards.hand, secret:G.cpu.secret, candOpp:candMe(), candMe:candOpp(), level:G.cpu.level, rng:Math.random, maxG:MAXG});
-  if(a.type==='guess') G.oppAction={kind:'g', g:a.guess};
+  const a=aiChoose({N:G.N, hand:G.cpu.cards.hand, secret:G.cpu.secret, candOpp:candMe(), candMe:candOpp(), level:G.cpu.level, rng:Math.random, maxG:maxG(), specials:G.cpu.spLeft});
+  let act;
+  if(a.type==='guess') act={kind:'g', g:a.guess};
+  else if(a.type==='pass') act={kind:'p'};
   else{
     useCards(G.cpu.cards,collectIds(a.circuit));
     const c=cleanNode(a.circuit);
-    G.oppAction={kind:'q', c, r:evalNode(c,G.cpu.secret,G.N)};
+    act={kind:'q', c, r:evalNode(c,G.cpu.secret,G.N)};
   }
+  if(a.sp){
+    act.sp=a.sp.kind;
+    if(a.sp.kind==='blind') act.hide=a.sp.hide;
+    if(a.sp.kind==='swap') act.pair=a.sp.pair;
+    const i=G.cpu.spLeft.indexOf(a.sp.kind); if(i>=0) G.cpu.spLeft.splice(i,1);
+  }
+  G.oppAction=act;
   renderAll(); tryResolve();
 }
 function endGame(w){
@@ -735,14 +888,25 @@ function endGame(w){
   clearTimeout(G.cpuTimer);
   (w==='opp'?SFX.lose:SFX.win)();
   if(G.mode==='cpu') G.oppSecret=G.cpu.secret;
-  else net.send({type:'reveal', s:G.mySecret, salt:G.salt});
+  else net.send({type:'reveal', s:G.mySecret0, salt:G.salt, swaps:G.mySwaps});
   renderAll();
   setTimeout(showResult, 900);
 }
-function verifyOpp(s,salt){
-  if(G.oppHash!==hashStr(s+':'+salt)) return false;
-  return G.log.every(e=> e.kind==='q' ? evalNode(e.circuit,s,G.N)===e.rOpp
-                       : (e.by==='me' ? ((e.guess===s)===e.ok) : true));
+// 相手が最後に明かした「最初の秘密」と「すり替えの記録」で、途中の申告がすべて正しかったか確かめる
+function verifyOpp(s0,salt,swaps){
+  if(!Number.isInteger(s0)||G.oppHash!==hashStr(s0+':'+salt)) return {ok:false};
+  if(!Array.isArray(swaps)||!swaps.every(w=>w&&Number.isInteger(w.round)&&Number.isInteger(w.i)&&Number.isInteger(w.j)&&w.i>=0&&w.j>=0&&w.i<G.N&&w.j<G.N)) return {ok:false};
+  const at=r=>{ let s=s0; for(const w of swaps) if(w.round<r) s=swapBits(s,w.i,w.j,G.N); return s; };
+  const used=G.log.filter(e=>e.kind==='swap'&&e.by==='opp').map(e=>e.round).join(',');
+  if(used!==swaps.map(w=>w.round).join(',')) return {ok:false, final:at(Infinity)};
+  const ok=G.log.every(e=>{
+    const s=at(e.round);
+    if(e.kind==='q') return e.rOpp==null||evalNode(e.circuit,s,G.N)===e.rOpp;
+    if(e.kind==='g'&&e.by==='me') return (e.guess===s)===e.ok;
+    if(e.kind==='cnt'&&e.by==='me') return popcount(s)===e.value;
+    return true;
+  });
+  return {ok, final:at(Infinity)};
 }
 function showResult(){
   if(!G||!G.over) return;
@@ -783,22 +947,59 @@ function doRematch(){
   goSecret();
 }
 function quitToTitle(){
-  if(G){ G.leaving=true; clearTimeout(G.cpuTimer); }
+  if(G){ G.leaving=true; clearTimeout(G.cpuTimer); clearTimeout(G.joinTimer); }
   net.bye(); net.close(); G=null; closeModal(); show('scr-title');
 }
 
+// ---------- 部屋の設定（オンライン） ----------
+let RS={...DEFAULT_RULES, N:S.N, hint:S.hint};
+try{ Object.assign(RS, JSON.parse(localStorage.getItem('blindlogic-room')||'{}')); }catch(e){}
+const RS_OPTS={
+  N:[[3,'3'],[4,'4'],[5,'5'],[6,'6']],
+  hint:[[0,'隠す'],[1,'数だけ'],[2,'くわしく']],
+  sp:[[true,'あり'],[false,'なし']],
+  hand:[[3,'3枚'],[4,'4枚'],[5,'5枚'],[6,'6枚']],
+  maxG:[[2,'2枚'],[3,'3枚'],[4,'4枚']],
+};
+const RS_LABEL={N:'秘密のビット数', hint:'候補の表示', sp:'特殊カード', hand:'最初の手札', maxG:'1つの回路のゲート'};
+function validRules(r){
+  return r&&[3,4,5,6].includes(r.N)&&[0,1,2].includes(r.hint)&&typeof r.sp==='boolean'&&[3,4,5,6].includes(r.hand)&&[2,3,4].includes(r.maxG);
+}
+function openRoomSettings(){
+  if(!validRules(RS)) RS={...DEFAULT_RULES};
+  const draw=()=>{
+    openModal(`<h2>部屋の設定</h2>
+      <p class="dim" style="margin-top:0">ここで決めたルールが、2人ともに使われます。</p>
+      ${Object.keys(RS_OPTS).map(k=>`<div class="set"><span>${RS_LABEL[k]}</span><div class="seg" data-rs="${k}">${RS_OPTS[k].map(([v,l],i)=>`<button data-i="${i}" class="${RS[k]===v?'sel':''}" aria-pressed="${RS[k]===v}">${l}</button>`).join('')}</div></div>`).join('')}
+      <p class="note">候補の表示：「隠す」＝残りの候補の数も出さず、全部自分で推理／「数だけ」＝候補の数を表示／「くわしく」＝候補の一覧と、送る前の効果も表示<br>
+        手札は最初の枚数から始まり、毎ラウンド1枚ずつ引きます。</p>
+      <div class="row"><button class="btn primary" id="rs-ok">この設定で部屋を作る</button><button class="btn ghost" id="rs-cancel">やめる</button></div>`);
+    $('#modal-box').classList.add('settings');
+    $('#modal-box').querySelectorAll('[data-rs]').forEach(el=>el.onclick=e=>{
+      const b=e.target.closest('button'); if(!b) return;
+      const k=el.dataset.rs; RS[k]=RS_OPTS[k][+b.dataset.i][0]; SFX.click(); draw();
+    });
+    $('#rs-ok').onclick=()=>{ try{ localStorage.setItem('blindlogic-room',JSON.stringify(RS)); }catch(e){} closeModal(); hostRoom({...RS}); };
+    $('#rs-cancel').onclick=()=>closeModal();
+  };
+  draw();
+}
+
 // ---------- 描画 ----------
-function renderAll(){ if(!G||!G.me) return; renderHud(); renderBoard(); renderSide(); renderHand(); renderActions(); }
+function renderAll(){ if(!G||!G.me) return; renderHud(); renderBoard(); renderSide(); renderHand(); renderSpecials(); renderActions(); }
 function oppSubmitted(){ return G.mode==='cpu' ? !!G.oppAction : !!G.oppCommit; }
 function renderHud(){
-  const co=candOpp(), cm=candMe(), total=1<<G.N;
+  const total=1<<G.N;
   const st=(done)=>G.over?'':`<span class="st ${done?'ok':''}">${done?'提出済み ✔':'考え中…'}</span>`;
   $('#opp-name').innerHTML=oppName()+st(oppSubmitted());
   $('#me-name').innerHTML='あなた'+st(!!G.myAction);
   $('#opp-lamps').innerHTML=bitsHtml(G.oppSecret??0,G.N,{hide:G.oppSecret==null});
   $('#me-lamps').innerHTML=bitsHtml(G.mySecret,G.N);
-  $('#opp-sub').textContent = G.hint>=1 ? `あなたの推理：候補 ${co.length} / ${total} 通り` : '';
-  $('#me-sub').textContent  = G.hint>=1 ? `相手から見た候補 ${cm.length} / ${total} 通り` : '';
+  const os=[], ms=[];
+  if(G.hint>=1){ os.push(`あなたの推理：候補 ${candOpp().length} / ${total}`); ms.push(`相手から見た候補 ${candMe().length} / ${total}`); }
+  if(G.rules.sp){ os.push(`特殊カード 残り ${oppSpLeftNum()} 枚`); ms.push(`特殊カード 残り ${G.spLeft.length} 枚`); }
+  $('#opp-sub').textContent=os.join('　');
+  $('#me-sub').textContent=ms.join('　');
   $('#pl-me').classList.toggle('turnnow', canAct());
   $('#pl-opp').classList.toggle('turnnow', !G.over&&!oppSubmitted());
   const t=$('#turn');
@@ -809,64 +1010,91 @@ function renderHud(){
   else if(G.myAction){ t.className='turn'; t.innerHTML=`ラウンド ${G.round}：${oppName()}を待っています<span class="dots"></span>`; }
   else{ t.className='turn me'; t.textContent=`ラウンド ${G.round}：行動を選ぼう`; }
 }
-function entryHtml(e,fresh){
-  const who=e.by==='me'?'<span class="who-me">あなた</span>':`<span class="who-opp">${oppName()}</span>`;
-  const fl=fresh?' flash':'';
-  if(e.kind==='q') return `<div class="entry ${e.by}"><b>${who}の回路</b>
-    ${treeWithOut(e.circuit,{edit:false,secret:null,showOut:false},'出力')}
-    <code class="expr">${exprStr(e.circuit)}</code>
-    <div class="results">
-      <div class="r"><b class="who-opp">${oppName()}の秘密で</b>${lamp(e.rOpp,'lg'+fl)}</div>
-      <div class="r"><b class="who-me">あなたの秘密で</b>${lamp(e.rMe,'lg'+fl)}</div>
-    </div></div>`;
-  return `<div class="entry ${e.by}"><b>${who}の答え</b>
-    <div class="bits">${bitsHtml(e.guess,G.N)}</div>
-    <div style="font-size:22px;font-weight:700;color:${e.ok?'var(--good)':'var(--bad)'}">${e.ok?'正解！':'はずれ'}</div></div>`;
-}
+// opt：edit（組み立て中）、secret（ランプに出す値）、hide/mask（目かくしの場所／「？」で隠すか）
 function treeHtml(n,opt,path=[]){
   const p=path.join('.');
   const val=(opt.secret!=null&&isComplete(n)) ? evalNode(n,opt.secret,opt.N||G.N) : null;
   const on=val===1?'on':'';
+  const isH=!!opt.hide&&samePath(path,opt.hide);
   if(n.t==='empty'){
     const act=(opt.edit&&G&&samePath(path,G.active))||(opt.hl&&samePath(path,opt.hl));
     return `<div class="node"><button class="slot ${act?'active':''}" data-slot="${p}" ${opt.edit?'':'disabled'} aria-label="空き">＋</button></div>`;
   }
+  const attr=opt.edit?`data-node="${p}" title="${G&&G.armed==='blind'?'押すと、ここを目かくしにします':'押すと外せます'}"`:'tabindex="-1"';
   if(n.t==='var'){
-    return `<div class="node ${on}"><button class="leaf" ${opt.edit?`data-node="${p}" title="押すと外せます"`:'tabindex="-1"'}>${VARS[n.v]}${val!=null?`<small>=${val}</small>`:''}</button></div>`;
+    return `<div class="node ${on}"><button class="leaf ${isH?'hid':''}" ${attr}>${isH&&opt.mask?'？':VARS[n.v]}${val!=null?`<small>=${val}</small>`:''}</button></div>`;
   }
   const kids=n.c.map((c,i)=>treeHtml(c,opt,[...path,i])).join('');
-  return `<div class="node ${on}"><button class="gate" ${opt.edit?`data-node="${p}" title="押すと外せます"`:'tabindex="-1"'}>${n.g}${val!=null?lamp(val,'sm'):''}</button><div class="kids">${kids}</div></div>`;
+  return `<div class="node ${on}"><button class="gate ${isH?'hid':''}" ${attr}>${isH&&opt.mask?'？':n.g}${val!=null?lamp(val,'sm'):''}</button><div class="kids">${kids}</div></div>`;
 }
 function treeWithOut(n,opt,outLabel){
   const val=(opt.secret!=null&&isComplete(n)) ? evalNode(n,opt.secret,opt.N||G.N) : null;
-  return `<div class="tree-wrap ${opt.edit?'editing':''}"><div class="node"><div class="outbox">${outLabel} ${opt.showOut?lamp(val,'sm'):''}</div><div class="kids">${treeHtml(n,opt)}</div></div></div>`;
+  return `<div class="tree-wrap ${opt.edit?'editing':''} ${opt.edit&&G&&G.armed==='blind'?'blinding':''}"><div class="node"><div class="outbox">${outLabel} ${opt.showOut?lamp(val,'sm'):''}</div><div class="kids">${treeHtml(n,opt)}</div></div></div>`;
+}
+function entryHtml(e,fresh){
+  const isMe=e.by==='me';
+  const who=isMe?'<span class="who-me">あなた</span>':`<span class="who-opp">${oppName()}</span>`;
+  const fl=fresh?' flash':'';
+  if(e.kind==='q'){
+    const tags=[];
+    if(e.hide) tags.push(isMe?'🙈 目かくし（相手には「？」）':'🙈 目かくし');
+    if(e.mirror) tags.push('🪞 ミラー遮断');
+    const oppCap = (e.mirror&&!isMe) ? '<small class="dim">見えない</small>' : '';
+    const meCap = (e.mirror&&isMe) ? '<small class="dim">相手には見えていない</small>' : '';
+    return `<div class="entry ${e.by}"><b>${who}の回路</b>
+      ${tags.length?`<div class="sptag">${tags.join('　')}</div>`:''}
+      ${treeWithOut(e.circuit,{edit:false,secret:null,showOut:false,hide:e.hide,mask:!isMe},'出力')}
+      <code class="expr">${exprStr(e.circuit,e.hide,!isMe)}</code>
+      <div class="results">
+        <div class="r"><b class="who-opp">${oppName()}の秘密で</b>${lamp(e.rOpp,'lg'+(e.rOpp==null?'':fl))}${oppCap}</div>
+        <div class="r"><b class="who-me">あなたの秘密で</b>${lamp(e.rMe,'lg'+fl)}${meCap}</div>
+      </div></div>`;
+  }
+  if(e.kind==='g') return `<div class="entry ${e.by}"><b>${who}の答え</b>
+    <div class="bits">${bitsHtml(e.guess,G.N)}</div>
+    <div style="font-size:22px;font-weight:700;color:${e.ok?'var(--good)':'var(--bad)'}">${e.ok?'正解！':'はずれ'}</div></div>`;
+  if(e.kind==='p') return `<div class="entry ${e.by}"><b>${who}はパス</b><p class="dim" style="margin:0">このラウンドは何もしませんでした</p></div>`;
+  if(e.kind==='cnt') return isMe
+    ? `<div class="entry me sp"><b>🔢 カウント</b><div>${oppName()}の秘密の「1」は <span class="big-num">${e.value}</span> 個</div><p class="dim" style="margin:0">あなただけが知っています</p></div>`
+    : `<div class="entry opp sp"><b>🔢 ${oppName()}がカウントを使った</b><p style="margin:0">あなたの秘密の「1」の数（${e.value}個）を知られました</p></div>`;
+  if(e.kind==='swap') return isMe
+    ? `<div class="entry me sp"><b>🔀 すり替え</b><p style="margin:0">あなたの秘密の ${VARS[e.pair[0]]} と ${VARS[e.pair[1]]} を入れ替えました（場所は相手に秘密）</p><div class="bits">${bitsHtml(G.mySecret,G.N,{cls:'sm'})}</div></div>`
+    : `<div class="entry opp sp"><b>🔀 ${oppName()}がすり替えを使った</b><p style="margin:0">相手の秘密のどこか2か所が入れ替わりました</p></div>`;
+  return '';
 }
 function renderBoard(){
   const b=$('#board');
   if(canAct()){
-    const gN=countGates(G.build), done=isComplete(G.build)&&gN>=1;
+    if(G.hide&&!canHide(getAt(G.hide))) G.hide=null;
+    const gN=countGates(G.build), done=isComplete(G.build)&&gN>=1, arm=G.armed;
     let prev=`<div class="expr">式：${exprStr(G.build)}</div>`;
+    if(arm==='blind') prev+=`<div class="line spline">🙈 目かくし：${G.hide?`相手には <code>${exprStr(G.build,G.hide,true)}</code> と見えます`:'回路の中の、隠したいゲート（NOT以外）か入力を押してください'}</div>`;
     if(done){
       const rMe=evalNode(G.build,G.mySecret,G.N);
-      prev+=`<div class="line">あなたの秘密で通すと → ${lamp(rMe,'sm')} <span class="dim">（この答えは相手にも見えます）</span></div>`;
+      prev+= arm==='mirror'
+        ? `<div class="line">あなたの秘密で通すと → ${lamp(rMe,'sm')} <span class="spline">（🪞 ミラー遮断：この答えは相手に見えません）</span></div>`
+        : `<div class="line">あなたの秘密で通すと → ${lamp(rMe,'sm')} <span class="dim">（この答えは相手にも見えます）</span></div>`;
       if(isConstant(G.build,G.N)) prev+=`<div class="line warnline">⚠ この回路は、どんな秘密でも答えが同じです。何も分かりません。</div>`;
       if(G.hint>=2){
         const co=candOpp(), cm=candMe(), sp=splitInfo(G.build,co,G.N);
-        const keep=cm.filter(s=>evalNode(G.build,s,G.N)===rMe).length;
         prev+=`<div class="line">相手の候補 ${co.length} 通り → 答えが ${lamp(1,'sm')} なら ${sp.ones} ／ ${lamp(0,'sm')} なら ${sp.zeros}</div>`;
-        prev+=`<div class="line">相手から見たあなたの候補 ${cm.length} → ${keep} 通り</div>`;
+        if(arm!=='mirror'){
+          const cs=(arm==='blind'&&G.hide)?expandHidden(G.build,G.hide,G.N):[G.build];
+          const keep=cm.filter(s=>cs.some(c=>evalNode(c,s,G.N)===rMe)).length;
+          prev+=`<div class="line">相手から見たあなたの候補 ${cm.length} → ${keep} 通り</div>`;
+        }
       }
     }else{
       prev+=`<div class="line dim">光っている「＋」に、下の入力ボタンか手札のゲートを入れてください。置いたものを押すと外せます。</div>`;
     }
     const lastOpp=[...G.log].reverse().find(e=>e.kind==='q'&&e.by==='opp');
     b.innerHTML=`
-      <div class="board-head"><h2>回路を組む</h2><span class="dim">ゲート ${gN} / ${MAXG} 枚</span></div>
-      ${treeWithOut(G.build,{edit:true,secret:G.mySecret,showOut:done},'出力')}
+      <div class="board-head"><h2>回路を組む</h2><span class="dim">ゲート ${gN} / ${maxG()} 枚</span></div>
+      ${treeWithOut(G.build,{edit:true,secret:G.mySecret,showOut:done,hide:G.hide,mask:false},'出力')}
       <p class="dim" style="margin:0;text-align:center;font-size:13px">ランプと「=数字」は、あなたの秘密を通したときの値です（相手には出力だけが見えます）</p>
       <div class="inputs"><span class="dim">入力：</span>${Array.from({length:G.N},(_,k)=>`<button class="btn" data-var="${k}">${VARS[k]}<small>あなた=${bitOf(G.mySecret,k,G.N)}</small></button>`).join('')}</div>
       <div class="preview">${prev}</div>
-      ${lastOpp?`<p class="dim" style="margin:0;font-size:14px">直前の${oppName()}の回路：<code>${exprStr(lastOpp.circuit)}</code></p>`:''}`;
+      ${lastOpp?`<p class="dim" style="margin:0;font-size:14px">直前の${oppName()}の回路：<code>${exprStr(lastOpp.circuit,lastOpp.hide,true)}</code></p>`:''}`;
     return;
   }
   const R=G.lastRound;
@@ -878,7 +1106,8 @@ function renderBoard(){
     R.fresh=false;
   }else if(G.myAction){
     const a=G.myAction;
-    html+=`<div class="waiting"><p>あなたは提出しました：<b>${a.kind==='q'?'回路 <code>'+exprStr(a.c)+'</code>':'答え <code>'+bitsStr(a.g,G.N)+'</code>'}</b></p>
+    const what = a.kind==='q' ? '回路 <code>'+exprStr(a.c,a.sp&&a.sp.kind==='blind'?a.sp.hide:null,false)+'</code>' : a.kind==='g' ? '答え <code>'+bitsStr(a.g,G.N)+'</code>' : 'パス';
+    html+=`<div class="waiting"><p>あなたは提出しました：<b>${what}</b>${a.sp?`（${SPECIALS[a.sp.kind].icon} ${SPECIALS[a.sp.kind].name}）`:''}</p>
       <p>${oppSubmitted()?`${oppName()}も提出済み。公開します…`:`${oppName()}の提出を待っています<span class="dots"></span>`}</p>
       <p class="dim">そろったら、2人の提出がいっせいに公開されます。</p></div>`;
   }
@@ -887,7 +1116,7 @@ function renderBoard(){
 function renderSide(){
   const c=$('#cands');
   if(G.hint===0){
-    c.innerHTML=`<h3>推理メモ</h3><p class="dim" style="margin:0;font-size:14px">ヒント表示は「なし」です。履歴の答えから、自分で候補を絞り込みましょう。</p>`;
+    c.innerHTML=`<h3>推理メモ</h3><p class="dim" style="margin:0;font-size:14px">候補の表示は「隠す」です。履歴の答えから、自分で候補を絞り込みましょう。</p>`;
   }else{
     const co=candOpp();
     let h=`<h3>${oppName()}の秘密の候補</h3><div class="big-num">${co.length} <span class="dim" style="font-size:16px">/ ${1<<G.N} 通り</span></div>`;
@@ -897,11 +1126,20 @@ function renderSide(){
     }
     c.innerHTML=h;
   }
-  const items=[...G.log].map((e,i)=>({e,no:i+1})).reverse().map(({e,no})=>{
-    const who=e.by==='me'?'<span class="who-me">あなた</span>':`<span class="who-opp">${oppName()}</span>`;
-    if(e.kind==='q') return `<li class="${e.by}">R${e.round} ${who}：<code>${exprStr(e.circuit)}</code>
+  const items=[...G.log].reverse().map(e=>{
+    const isMe=e.by==='me';
+    const who=isMe?'<span class="who-me">あなた</span>':`<span class="who-opp">${oppName()}</span>`;
+    const head=`R${e.round} ${who}`;
+    if(e.kind==='q'){
+      const tags=(e.hide?' 🙈':'')+(e.mirror?' 🪞':'');
+      return `<li class="${e.by}">${head}：<code>${exprStr(e.circuit,e.hide,!isMe)}</code>${tags}
       <div class="res"><span>${oppName()}の秘密 ${lamp(e.rOpp,'sm')}</span><span>あなたの秘密 ${lamp(e.rMe,'sm')}</span></div></li>`;
-    return `<li class="${e.by}">R${e.round} ${who}が <code>${bitsStr(e.guess,G.N)}</code> と答えた → ${e.ok?'<b style="color:var(--good)">正解</b>':'<b style="color:var(--bad)">はずれ</b>'}</li>`;
+    }
+    if(e.kind==='g') return `<li class="${e.by}">${head}が <code>${bitsStr(e.guess,G.N)}</code> と答えた → ${e.ok?'<b style="color:var(--good)">正解</b>':'<b style="color:var(--bad)">はずれ</b>'}</li>`;
+    if(e.kind==='p') return `<li class="${e.by}">${head}：パス</li>`;
+    if(e.kind==='cnt') return `<li class="${e.by}">${head}：🔢 カウント → ${isMe?`${oppName()}の秘密の1は <b>${e.value}</b> 個`:`あなたの1の数（${e.value}個）を知られた`}</li>`;
+    if(e.kind==='swap') return `<li class="${e.by}">${head}：🔀 すり替え ${isMe?`（${VARS[e.pair[0]]}⇄${VARS[e.pair[1]]}）`:'（場所は不明）'}</li>`;
+    return '';
   }).join('');
   $('#log').innerHTML=items||'<li class="dim">まだありません</li>';
 }
@@ -910,18 +1148,33 @@ function truthMini(g){
   return [[0,0],[0,1],[1,0],[1,1]].map(([a,b])=>`<span>${a}${b}→</span>${lamp(GATES[g].f(a,b))}`).join('');
 }
 function renderHand(){
-  const used=collectIds(G.build), act=canAct(), full=countGates(G.build)>=MAXG;
-  $('#hand').innerHTML=G.me.hand.map(c=>{
+  const used=collectIds(G.build), act=canAct(), full=countGates(G.build)>=maxG();
+  $('#hand').innerHTML=G.me.hand.length ? G.me.hand.map(c=>{
     const u=used.includes(c.id);
     return `<button class="card ${u?'used':''}" data-card="${c.id}" ${(!act||u||full)?'disabled':''} aria-label="${c.g}のカード"><span class="cname">${c.g}</span><span class="tt">${truthMini(c.g)}</span></button>`;
-  }).join('');
-  $('#deckinfo').innerHTML=`山札 ${G.me.deck.length}<br>捨て札 ${G.me.discard.length}`;
+  }).join('') : '<p class="dim" style="margin:0">ゲートの手札がありません（次のラウンドに1枚引けます）</p>';
+  $('#deckinfo').innerHTML=`手札 ${G.me.hand.length}枚<br>山札 ${G.me.deck.length}<br><small>毎ラウンド1枚引く</small>`;
+}
+function renderSpecials(){
+  const el=$('#sp-area');
+  if(!G.rules.sp){ el.innerHTML=''; el.classList.add('hidden'); return; }
+  el.classList.remove('hidden');
+  const act=canAct();
+  let h=`<div class="sp-title">特殊カード <span class="dim">（1ラウンド1枚まで）</span></div><div class="sp-row">`;
+  h+= G.spLeft.length ? G.spLeft.map(k=>`<button class="spcard mini ${G.armed===k?'sel':''}" data-arm="${k}" ${act?'':'disabled'} aria-pressed="${G.armed===k}" title="${SPECIALS[k].short}"><span class="spi">${SPECIALS[k].icon}</span><b>${SPECIALS[k].name}</b></button>`).join('') : '<span class="dim">使い切りました</span>';
+  h+='</div>';
+  if(G.armed&&act){
+    h+=`<div class="sp-help">${SPECIALS[G.armed].short}。${SPECIALS[G.armed].needQ?'回路を送るときに使われます。':'回路・答え・パスのどれといっしょでも使えます。'}</div>`;
+    if(G.armed==='swap') h+=`<div class="sp-swap">入れ替える2つ：${Array.from({length:G.N},(_,k)=>`<button class="btn small ${G.swapSel.includes(k)?'primary':''}" data-swap="${k}">${VARS[k]}=${bitOf(G.mySecret,k,G.N)}</button>`).join('')}</div>`;
+  }
+  el.innerHTML=h;
 }
 function renderActions(){
   const act=canAct();
   $('#b-send').disabled=!(act&&isComplete(G.build)&&countGates(G.build)>=1);
   $('#b-clear').disabled=!(act&&G.build.t!=='empty');
   $('#b-guess').disabled=!act;
+  $('#b-pass').disabled=!act;
 }
 
 // ---------- 操作 ----------
@@ -931,15 +1184,35 @@ $('#board').addEventListener('click',e=>{
   const slot=e.target.closest('[data-slot]');
   if(slot){ G.active=parsePath(slot.dataset.slot); SFX.click(); renderAll(); return; }
   const nd=e.target.closest('[data-node]');
-  if(nd){ removeAt(parsePath(nd.dataset.node)); return; }
+  if(nd){
+    const p=parsePath(nd.dataset.node);
+    if(G.armed==='blind'){
+      if(canHide(getAt(p))){ G.hide=samePath(G.hide,p)?null:p; SFX.click(); renderAll(); }
+      else toast('NOT は隠せません（形で分かってしまうため）');
+      return;
+    }
+    removeAt(p); return;
+  }
   const v=e.target.closest('[data-var]');
   if(v){ placeNode({t:'var', v:+v.dataset.var}); }
 });
 $('#hand').addEventListener('click',e=>{ const c=e.target.closest('[data-card]'); if(c) placeCard(+c.dataset.card); });
+$('#sp-area').addEventListener('click',e=>{
+  if(!canAct()) return;
+  const a=e.target.closest('[data-arm]');
+  if(a){ const k=a.dataset.arm; G.armed = G.armed===k ? null : k; G.hide=null; G.swapSel=[]; SFX.click(); renderAll(); return; }
+  const s=e.target.closest('[data-swap]');
+  if(s){
+    const k=+s.dataset.swap, i=G.swapSel.indexOf(k);
+    if(i>=0) G.swapSel.splice(i,1); else{ if(G.swapSel.length>=2) G.swapSel.shift(); G.swapSel.push(k); }
+    SFX.click(); renderAll();
+  }
+});
 $('#cands').addEventListener('click',e=>{ const c=e.target.closest('[data-cand]'); if(c) openGuess(+c.dataset.cand); });
-$('#b-clear').onclick=()=>{ if(!canAct()) return; G.build={t:'empty'}; G.active=[]; SFX.remove(); renderAll(); };
+$('#b-clear').onclick=()=>{ if(!canAct()) return; G.build={t:'empty'}; G.active=[]; G.hide=null; SFX.remove(); renderAll(); };
 $('#b-send').onclick=()=>sendQuery();
 $('#b-guess').onclick=()=>openGuess();
+$('#b-pass').onclick=()=>submitPass();
 document.addEventListener('keydown',e=>{
   if(!G||!G.me||!$('#modal').classList.contains('hidden')||$('#scr-game').classList.contains('hidden')) return;
   if(e.target.tagName==='INPUT') return;
@@ -955,11 +1228,13 @@ function openGuess(prefill){
   if(guessDraft>=(1<<G.N)) guessDraft=0;
   const draw=()=>{
     const inC=candOpp().includes(guessDraft);
+    const armWarn = G.armed&&SPECIALS[G.armed].needQ ? `<p style="color:var(--warn);text-align:center">⚠ 「${SPECIALS[G.armed].name}」は回路といっしょにしか使えません。外してから答えてください。</p>` : '';
     openModal(`
       <h2>${oppName()}の秘密を答える</h2>
       <p class="dim">ランプを押して 0 / 1 を切り替えます。<br>答えを出すと、このラウンドは回路を送れません。<br>相手と同時に公開され、2人とも正解なら引き分けです。</p>
       <div class="bits" id="g-bits">${bitsHtml(guessDraft,G.N,{btn:true,cls:'lg'})}</div>
       ${G.hint>=2?`<p style="text-align:center;color:${inC?'var(--good)':'var(--warn)'}">${inC?'この値は、まだ候補に残っています':'⚠ この値は、これまでの答えと合いません'}</p>`:''}
+      ${armWarn}
       <div class="row"><button class="btn warn" id="g-ok">これで答える</button><button class="btn ghost" id="g-cancel">やめる</button></div>`);
     $('#g-bits').onclick=e=>{ const b=e.target.closest('[data-bit]'); if(!b) return; guessDraft^=1<<(G.N-1-(+b.dataset.bit)); SFX.click(); draw(); };
     $('#g-ok').onclick=()=>submitGuess(guessDraft);
@@ -969,6 +1244,7 @@ function openGuess(prefill){
 }
 $('#b-quit').onclick=()=>{
   openModal(`<h2>メニュー</h2>
+    ${G?`<p class="dim" style="font-size:14px">ルール：${rulesText(G.rules)}</p>`:''}
     <div class="row" style="justify-content:flex-start">
       <button class="btn" id="q-rules">遊び方</button>
       <button class="btn warn" id="q-title">対戦をやめてタイトルへ</button>
@@ -978,6 +1254,7 @@ $('#b-quit').onclick=()=>{
   $('#q-title').onclick=()=>quitToTitle();
   $('#q-close').onclick=()=>closeModal();
 };
+
 // ---------- 遊び方（図入り・ページめくり式） ----------
 const EX_ME=0b1010;   // 説明用の「あなたの秘密」 A=1 B=0 C=1 D=0
 const V=k=>({t:'var',v:k}), GT=(g,...c)=>({t:'gate',g,c}), EMP={t:'empty'};
@@ -1033,7 +1310,10 @@ function guideSlides(){
         <div><span class="g-num">2</span>${guideTree(GT('XOR',EMP,EMP),{hl:[0]})}<p class="g-cap">下にできた「＋」に、<b>入力ボタン</b>（A〜D）を入れる</p></div>
         <div><span class="g-num">3</span>${guideTree(GT('XOR',V(0),V(1)),{secret:EX_ME,showOut:true})}<p class="g-cap">全部うまったら<br><b>「回路を送る」</b>を押す</p></div>
       </div>
-      <p class="g-cap">置いたものを押すと外せます。1つの回路に使えるカードは<b>${MAXG}枚まで</b>。<br>使ったカードは捨て札になり、手札は${HAND}枚まで補充されます。<br>組んでいる間のランプは「あなたの秘密を通したときの値」です（相手には見えません）。</p>`},
+      <p class="g-cap">置いたものを押すと外せます。1つの回路に使えるカードは<b>${DEFAULT_RULES.maxG}枚まで</b>（部屋の設定で変えられます）。<br>組んでいる間のランプは「あなたの秘密を通したときの値」です（相手には見えません）。</p>
+      <div class="g-say"><b>🃏 カードは毎ラウンド1枚だけ</b><br>最初の手札は${DEFAULT_RULES.hand}枚。そのあとは<b>毎ラウンド1枚ずつ</b>しか増えません。使ったカードは捨て札になります。<br>
+        大きな回路を組むと、次のラウンドは手札が足りないかも。カードが足りないときは「<b>パス</b>」で手札をためる手もあります。<br>
+        AND・OR・NOT は多め、XOR・NAND・NOR・XNOR は少なめに入っています。</div>`},
     {t:'★いちばん大事：答えは「両方」に出る', h:`
       <div class="g-fig">
         ${guideTree(GT('AND',V(0),V(1)))}
@@ -1055,6 +1335,16 @@ function guideSlides(){
       <div class="g-say"><b>コツ2：自分の秘密は、自分だけが知っている</b><br>
         あなたの B が ${lamp(0,'sm')} なら、<code>B AND C</code> のあなたの答えは、C に関係なく<b>必ず 0</b>。<br>→ 相手には、あなたの <b>C がバレない</b>。<b>相手には多く聞き、自分は漏らさない</b>回路を探そう。</div>
       <div class="g-say"><b>コツ3：相手の回路もヒントになる</b><br>相手が送った回路の答えからも、相手の秘密が分かります。右の「履歴」をよく見よう。</div>`},
+    {t:'特殊カード：1枚1回の切り札', h:`
+      <p style="text-align:center;margin:0">秘密を決めるときに、4種類から<b>2枚</b>えらんで持って始めます（何を選んだかは相手に秘密）。<br>
+        ラウンド中に下の紫のカードを押して準備し、行動といっしょに提出します。<b>1ラウンドに1枚まで</b>。</p>
+      <div class="sp-pick" style="margin:0 auto">${Object.keys(SPECIALS).map(k=>`<div class="spcard" style="cursor:default"><span class="spi">${SPECIALS[k].icon}</span><b>${SPECIALS[k].name}</b><span class="sps">${SPECIALS[k].short}</span></div>`).join('')}</div>
+      <div class="g-fig">
+        ${treeWithOut(GT('AND',V(0),V(1)),{edit:false,hide:[1],mask:true,N:4},'出力')}
+        <div style="max-width:330px"><p style="margin:0"><b>🙈 目かくしの例</b>：<code>A AND B</code> の B を隠すと、相手には <code>A AND ？</code> と見えます。<br>
+          ？に入りうるもの全部を考えないといけないので、<b>あなたの秘密がバレにくく</b>なります。</p></div>
+      </div>
+      <p class="g-cap">🪞 ミラー遮断：あなたの秘密での答えが「？」になる ／ 🔀 すり替え：ラウンドの最後に、自分の秘密の2ビットを入れ替える（相手には「どこかが入れ替わった」とだけ伝わる）／ 🔢 カウント：相手の秘密の 1 の数が分かる。どれも、使ったこと自体は相手に見えます。</p>`},
     {t:'答える・その他', h:`
       <div class="g-fig">
         <div style="display:flex;flex-direction:column;align-items:center;gap:10px">
@@ -1067,9 +1357,9 @@ function guideSlides(){
           <p style="margin:6px 0 0"><b>かけひき：</b>相手もそろそろ当てそう？ なら、同じラウンドで答えて<b>引き分けに持ちこむ</b>手もあります。</p>
         </div>
       </div>
-      <div class="g-say"><b>ヒント表示（タイトル画面の設定）</b><br>
-        なし：全部自分で推理 ／ 候補数：残りの候補の数を表示 ／ <b>くわしく</b>：候補の一覧と、送る前に「どれだけ絞れるか」も表示（<b>はじめはこれがおすすめ</b>）</div>
-      <div class="g-say"><b>オンライン対戦</b><br>「部屋を作る」で出た <b>5文字のコード</b>を友だちに伝え、友だちは「部屋に入る」に入力します。</div>
+      <div class="g-say"><b>候補の表示（設定）</b><br>
+        隠す：全部自分で推理 ／ 数だけ：残りの候補の数を表示 ／ <b>くわしく</b>：候補の一覧と、送る前に「どれだけ絞れるか」も表示（<b>はじめはこれがおすすめ</b>）</div>
+      <div class="g-say"><b>オンライン対戦</b><br>「部屋を作る」を押すと、<b>ビット数・候補の表示・特殊カード・手札の枚数</b>などのルールを決められます。出た <b>5文字のコード</b>を友だちに伝え、友だちは「部屋に入る」に入力します。</div>
       <p class="g-cap">キーボード：A〜F で入力を置く ／ Enter で送る ／ Backspace でクリア</p>`},
   ];
 }
@@ -1169,11 +1459,11 @@ function netFail(msg){
   openModal(`<h2>オンライン対戦</h2><p>${msg}</p><div class="row"><button class="btn primary" id="nf-ok">タイトルへ</button></div>`, false);
   $('#nf-ok').onclick=()=>{ G.leaving=false; quitToTitle(); };
 }
-function hostRoom(){
-  newGame('net'); net.isHost=true;
+function hostRoom(rules){
+  newGame('net',rules); net.isHost=true;
   const code=genCode();
   showLobby('部屋を準備しています…');
-  net.open(code,()=>showLobby('このコードを友だちに伝えてください。友だちが「部屋に入る」でつながると始まります。',code));
+  net.open(code,()=>showLobby('このコードを友だちに伝えてください。友だちが「部屋に入る」でつながると始まります。\nルール：'+rulesText(G.rules),code));
 }
 function joinRoom(code){
   code=(code||'').trim().toUpperCase();
@@ -1192,11 +1482,21 @@ function maybeStart(){
 }
 function validAction(a){
   if(!a||typeof a!=='object') return false;
-  if(a.kind==='q') return validNode(a.c,G.N)&&countGates(a.c)>=1&&countGates(a.c)<=MAXG&&(a.r===0||a.r===1);
+  if(a.sp!=null){
+    if(!G.rules.sp||!Object.prototype.hasOwnProperty.call(SPECIALS,a.sp)||G.oppSpLeft<=0||(G.oppSpUsed||[]).includes(a.sp)) return false;
+    if(SPECIALS[a.sp].needQ&&a.kind!=='q') return false;
+  }
+  if(a.kind==='q'){
+    if(!(validNode(a.c,G.N)&&countGates(a.c)>=1&&countGates(a.c)<=G.rules.maxG)) return false;
+    if(a.sp==='mirror') return a.r==null;
+    if(a.sp==='blind'&&!(Array.isArray(a.hide)&&a.hide.length<=8&&a.hide.every(i=>i===0||i===1)&&canHide(getNode(a.c,a.hide)))) return false;
+    return a.r===0||a.r===1;
+  }
   if(a.kind==='g') return Number.isInteger(a.g)&&a.g>=0&&a.g<(1<<G.N);
-  return false;
+  return a.kind==='p';
 }
-// 1ラウンドのやり取り：提出の証拠(h) → 中身(a) → 相手の回路の答え(res)。送れるものはまとめて1通で送る
+// 1ラウンドのやり取り：提出の証拠(h) → 中身(a) → 相手の行動への返事(res)。送れるものはまとめて1通で送る
+// 注意：目かくしの回路も中身は送る（答えを計算するため）。画面では「？」で隠す
 function netPump(){
   if(!G||G.mode!=='net'||G.over) return;
   const m={type:'turn', round:G.round}; let any=false;
@@ -1204,7 +1504,7 @@ function netPump(){
   if(G.myAction&&G.commitSent&&G.oppCommit&&!G.actSent){ m.a=G.myActStr; m.salt=G.actSalt; G.actSent=true; any=true; }
   if(G.oppAction&&!G.resSent){
     const a=G.oppAction;
-    m.res={qr:a.kind==='q'?evalNode(a.c,G.mySecret,G.N):null, gr:a.kind==='g'?a.g===G.mySecret:null};
+    m.res={qr:a.kind==='q'?evalNode(a.c,G.mySecret,G.N):null, gr:a.kind==='g'?a.g===G.mySecret:null, cnt:a.sp==='count'?popcount(G.mySecret):null};
     G.resSent=true; any=true;
   }
   if(any) net.send(m);
@@ -1220,13 +1520,15 @@ function onMsg(m){
     case 'join':
       if(!net.isHost||net.peerId) return;
       net.peerId=m.from;
-      net.send({type:'hello', to:m.from, N:G.N});
+      net.send({type:'hello', to:m.from, N:G.N, rules:G.rules});
       toast('つながりました！'); goSecret(); break;
-    case 'hello':
+    case 'hello': {
       if(net.isHost||net.peerId) return;
-      if(![3,4,5,6].includes(m.N)) return;
+      const r=m.rules&&typeof m.rules==='object' ? {N:m.rules.N, hint:m.rules.hint, sp:m.rules.sp, hand:m.rules.hand, maxG:m.rules.maxG} : {...DEFAULT_RULES, N:m.N, hint:S.hint, sp:false};
+      if(!validRules(r)) return;
       clearTimeout(G.joinTimer);
-      net.peerId=m.from; G.N=m.N; toast('つながりました！'); goSecret(); break;
+      net.peerId=m.from; setRules(r); toast('つながりました！'); goSecret(); break;
+    }
     case 'ready':
       G.oppHash=String(m.h); G.oppReady=true;
       if(!$('#scr-secret').classList.contains('hidden')) renderSecret();
@@ -1241,18 +1543,24 @@ function onMsg(m){
         let a; try{ a=JSON.parse(m.a); }catch(e){ return; }
         if(!validAction(a)) return;
         if(a.kind==='q') a.c=cleanNode(a.c);
+        if(a.sp){ G.oppSpUsed=[...(G.oppSpUsed||[]), a.sp]; }
         G.oppAction=a;
       }
       if(m.res&&typeof m.res==='object'&&!G.oppRes){
-        if(!(G.myAction&&G.myAction.kind==='q'&&m.res.qr!==0&&m.res.qr!==1)) G.oppRes=m.res;
+        const r=m.res, my=G.myAction;
+        const okQ=!(my&&my.kind==='q')||r.qr===0||r.qr===1;
+        const okC=!(my&&my.sp&&my.sp.kind==='count')||(Number.isInteger(r.cnt)&&r.cnt>=0&&r.cnt<=G.N);
+        if(okQ&&okC) G.oppRes=r;
       }
       netPump(); renderAll(); tryResolve(); break;
     }
-    case 'reveal':
+    case 'reveal': {
       if(!G.over||!Number.isInteger(m.s)) return;
-      G.oppSecret=m.s; G.verified=verifyOpp(m.s,String(m.salt));
+      const v=verifyOpp(m.s,String(m.salt),m.swaps);
+      G.verified=v.ok; if(v.final!=null) G.oppSecret=v.final;
       renderAll(); if(!$('#modal').classList.contains('hidden')) showResult();
       break;
+    }
     case 'again':
       G.oppWantAgain=true;
       if(G.wantAgain) doRematch();
@@ -1266,8 +1574,8 @@ $('#b-copy').onclick=async()=>{ try{ await navigator.clipboard.writeText(net.cod
 $('#b-lobby-back').onclick=()=>quitToTitle();
 
 // ---------- タイトル ----------
-$('#b-cpu').onclick=()=>{ SFX.click(); net.close(); newGame('cpu'); G.cpu={level:S.level}; goSecret(); };
-$('#b-host').onclick=()=>{ SFX.click(); hostRoom(); };
+$('#b-cpu').onclick=()=>{ SFX.click(); net.close(); newGame('cpu',{N:S.N, hint:S.hint, sp:S.sp}); G.cpu={level:S.level}; goSecret(); };
+$('#b-host').onclick=()=>{ SFX.click(); openRoomSettings(); };
 $('#b-join').onclick=()=>{ SFX.click(); joinRoom($('#in-code').value); };
 $('#in-code').addEventListener('keydown',e=>{ if(e.key==='Enter') $('#b-join').click(); });
 $('#b-rules').onclick=()=>showRules();

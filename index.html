@@ -409,7 +409,7 @@ const SPECIALS = {
   blind: {name:'目かくし',   icon:'🙈', short:'回路の1か所（ゲートか入力）を、相手には「？」で見せる', needQ:true},
   mirror:{name:'ミラー遮断', icon:'🪞', short:'この回路の「自分の秘密での答え」を相手に見せない', needQ:true},
   swap:  {name:'すり替え',   icon:'🔀', short:'自分の秘密のビット2つを入れ替える（場所は相手に秘密）', needQ:false},
-  count: {name:'カウント',   icon:'🔢', short:'相手の秘密に「1」がいくつあるかを、自分だけが知る', needQ:false},
+  count: {name:'カウント',   icon:'🔢', short:'相手の秘密の「1」の数が「3つの数のうちどれか」まで分かる', needQ:false},
 };
 const VARS = 'ABCDEF';
 const DEFAULT_RULES = {N:4, hint:1, sp:true, hand:5, maxG:3};
@@ -419,6 +419,9 @@ function samePath(a,b){ return !!a&&!!b&&a.length===b.length&&a.every((x,i)=>x==
 function bitOf(s,k,N){ return (s>>(N-1-k))&1; }
 function bitsStr(s,N){ let o=''; for(let k=0;k<N;k++) o+=bitOf(s,k,N); return o; }
 function popcount(s){ let c=0; while(s){ c+=s&1; s>>=1; } return c; }
+// カウントの答え：本当の「1の数」に、うその数を2つ混ぜた3つの数
+function countHint(s,N,rng){ const c=popcount(s), o=[]; for(let k=0;k<=N;k++) if(k!==c) o.push(k); return [c, ...shuffle(o,rng).slice(0,2)].sort((a,b)=>a-b); }
+function validCount(v,N){ return Array.isArray(v)&&v.length===3&&v.every(k=>Number.isInteger(k)&&k>=0&&k<=N)&&new Set(v).size===3; }
 function swapBits(s,i,j,N){ const a=bitOf(s,i,N), b=bitOf(s,j,N); if(a===b) return s; return s^(1<<(N-1-i))^(1<<(N-1-j)); }
 function evalNode(n,s,N){
   if(n.t==='var') return bitOf(s,n.v,N);
@@ -493,7 +496,7 @@ function knowledge(N,log,target,viewer){
     }else if(e.kind==='g'){
       if(e.by===viewer&&!e.ok) K=K.filter(s=>s!==e.guess);
     }else if(e.kind==='cnt'){
-      if(e.by===viewer&&e.value!=null) K=K.filter(s=>popcount(s)===e.value);
+      if(e.by===viewer&&e.value!=null) K=K.filter(s=>e.value.includes(popcount(s)));
     }else if(e.kind==='swap'){
       if(e.by===target){
         const set=new Set();
@@ -775,7 +778,7 @@ function startRound(){
   if(G.over) return;
   G.round++;
   if(G.round>1){ draw1(G.me); if(G.mode==='cpu') draw1(G.cpu.cards); }   // 毎ラウンド1枚引く
-  G.myAction=null; G.oppAction=null; G.oppCommit=null; G.oppRes=null; G.commitSent=false; G.actSent=false; G.resSent=false; G.actSalt=null;
+  G.myAction=null; G.oppAction=null; G.oppCommit=null; G.oppRes=null; G.commitSent=false; G.actSent=false; G.resSent=false; G.actSalt=null; G.cntSent=null;
   G.build={t:'empty'}; G.active=[]; G.armed=null; G.hide=null; G.swapSel=[];
   renderAll();
   if(G.mode==='cpu') scheduleCpu();
@@ -848,8 +851,8 @@ function tryResolve(){
     E.push({kind:'g', by:'opp', guess:op.g, ok:oppOk, round:R});
   }else E.push({kind:'p', by:'opp', round:R});
   // カウント（すり替えより前の秘密で数える）
-  if(mySp==='count') E.push({kind:'cnt', by:'me', value: cpu ? popcount(G.cpu.secret) : G.oppRes.cnt, round:R});
-  if(opSp==='count') E.push({kind:'cnt', by:'opp', value:popcount(G.mySecret), round:R});
+  if(mySp==='count') E.push({kind:'cnt', by:'me', value: cpu ? countHint(G.cpu.secret,G.N,Math.random) : G.oppRes.cnt, round:R});
+  if(opSp==='count') E.push({kind:'cnt', by:'opp', value:G.cntSent||countHint(G.mySecret,G.N,Math.random), round:R});
   // すり替え（ラウンドの最後に効く）
   if(mySp==='swap'){ const [i,j]=my.sp.pair; G.mySecret=swapBits(G.mySecret,i,j,G.N); G.mySwaps.push({round:R,i,j}); E.push({kind:'swap', by:'me', pair:[i,j], round:R}); }
   if(opSp==='swap'){ if(cpu){ const [i,j]=op.pair; G.cpu.secret=swapBits(G.cpu.secret,i,j,G.N); } E.push({kind:'swap', by:'opp', round:R}); }
@@ -903,7 +906,7 @@ function verifyOpp(s0,salt,swaps){
     const s=at(e.round);
     if(e.kind==='q') return e.rOpp==null||evalNode(e.circuit,s,G.N)===e.rOpp;
     if(e.kind==='g'&&e.by==='me') return (e.guess===s)===e.ok;
-    if(e.kind==='cnt'&&e.by==='me') return popcount(s)===e.value;
+    if(e.kind==='cnt'&&e.by==='me') return e.value.includes(popcount(s));
     return true;
   });
   return {ok, final:at(Infinity)};
@@ -1055,8 +1058,8 @@ function entryHtml(e,fresh){
     <div style="font-size:22px;font-weight:700;color:${e.ok?'var(--good)':'var(--bad)'}">${e.ok?'正解！':'はずれ'}</div></div>`;
   if(e.kind==='p') return `<div class="entry ${e.by}"><b>${who}はパス</b><p class="dim" style="margin:0">このラウンドは何もしませんでした</p></div>`;
   if(e.kind==='cnt') return isMe
-    ? `<div class="entry me sp"><b>🔢 カウント</b><div>${oppName()}の秘密の「1」は <span class="big-num">${e.value}</span> 個</div><p class="dim" style="margin:0">あなただけが知っています</p></div>`
-    : `<div class="entry opp sp"><b>🔢 ${oppName()}がカウントを使った</b><p style="margin:0">あなたの秘密の「1」の数（${e.value}個）を知られました</p></div>`;
+    ? `<div class="entry me sp"><b>🔢 カウント</b><div>${oppName()}の秘密の「1」の数は<br><span class="big-num">${e.value.join('・')}</span><br>のどれか</div><p class="dim" style="margin:0">本当の数は1つだけ。残り2つはうその数です</p></div>`
+    : `<div class="entry opp sp"><b>🔢 ${oppName()}がカウントを使った</b><p style="margin:0">あなたの秘密の「1」の数が「${e.value.join('・')} のどれか」だと知られました</p></div>`;
   if(e.kind==='swap') return isMe
     ? `<div class="entry me sp"><b>🔀 すり替え</b><p style="margin:0">あなたの秘密の ${VARS[e.pair[0]]} と ${VARS[e.pair[1]]} を入れ替えました（場所は相手に秘密）</p><div class="bits">${bitsHtml(G.mySecret,G.N,{cls:'sm'})}</div></div>`
     : `<div class="entry opp sp"><b>🔀 ${oppName()}がすり替えを使った</b><p style="margin:0">相手の秘密のどこか2か所が入れ替わりました</p></div>`;
@@ -1137,7 +1140,7 @@ function renderSide(){
     }
     if(e.kind==='g') return `<li class="${e.by}">${head}が <code>${bitsStr(e.guess,G.N)}</code> と答えた → ${e.ok?'<b style="color:var(--good)">正解</b>':'<b style="color:var(--bad)">はずれ</b>'}</li>`;
     if(e.kind==='p') return `<li class="${e.by}">${head}：パス</li>`;
-    if(e.kind==='cnt') return `<li class="${e.by}">${head}：🔢 カウント → ${isMe?`${oppName()}の秘密の1は <b>${e.value}</b> 個`:`あなたの1の数（${e.value}個）を知られた`}</li>`;
+    if(e.kind==='cnt') return `<li class="${e.by}">${head}：🔢 カウント → ${isMe?`${oppName()}の秘密の1の数は <b>${e.value.join('・')}</b> のどれか`:`あなたの1の数は「${e.value.join('・')} のどれか」と知られた`}</li>`;
     if(e.kind==='swap') return `<li class="${e.by}">${head}：🔀 すり替え ${isMe?`（${VARS[e.pair[0]]}⇄${VARS[e.pair[1]]}）`:'（場所は不明）'}</li>`;
     return '';
   }).join('');
@@ -1344,7 +1347,7 @@ function guideSlides(){
         <div style="max-width:330px"><p style="margin:0"><b>🙈 目かくしの例</b>：<code>A AND B</code> の B を隠すと、相手には <code>A AND ？</code> と見えます。<br>
           ？に入りうるもの全部を考えないといけないので、<b>あなたの秘密がバレにくく</b>なります。</p></div>
       </div>
-      <p class="g-cap">🪞 ミラー遮断：あなたの秘密での答えが「？」になる ／ 🔀 すり替え：ラウンドの最後に、自分の秘密の2ビットを入れ替える（相手には「どこかが入れ替わった」とだけ伝わる）／ 🔢 カウント：相手の秘密の 1 の数が分かる。どれも、使ったこと自体は相手に見えます。</p>`},
+      <p class="g-cap">🪞 ミラー遮断：あなたの秘密での答えが「？」になる ／ 🔀 すり替え：ラウンドの最後に、自分の秘密の2ビットを入れ替える（相手には「どこかが入れ替わった」とだけ伝わる）／ 🔢 カウント：相手の秘密の 1 の数について「1・2・4 のどれか」のように、3つの数が出る（本当は1つ、残り2つはうそ）。どれも、使ったこと自体は相手に見えます。</p>`},
     {t:'答える・その他', h:`
       <div class="g-fig">
         <div style="display:flex;flex-direction:column;align-items:center;gap:10px">
@@ -1391,7 +1394,7 @@ document.addEventListener('keydown',e=>{
 // ---------- オンライン（ntfy.sh で中継） ----------
 // ブラウザ同士を直接つながず、ntfy.sh（HTTPS 443番）にメッセージを置いて受け渡す。
 // 学校などのネットでも通りやすい。ntfy.sh の決まり：1つのIPアドレスあたり1日250通まで。
-const RELAY_HTTP='https://ntfy.sh/', RELAY_WS='wss://ntfy.sh/', TOPIC_PREFIX='blindlogic-v2-';
+const RELAY_HTTP='https://ntfy.sh/', RELAY_WS='wss://ntfy.sh/', TOPIC_PREFIX='blindlogic-v3-';
 const net={
   ws:null, topic:'', code:'', isHost:false, me:'', peerId:null, lastId:null, closed:true, retry:0, q:Promise.resolve(), openTimer:null,
   open(code,onReady){
@@ -1472,7 +1475,7 @@ function joinRoom(code){
   showLobby('部屋をさがしています…','');
   net.open(code,()=>{
     net.send({type:'join'});
-    G.joinTimer=setTimeout(()=>netFail('部屋が見つかりませんでした。コードを確かめてください（部屋を作った人がまだ待っているかも確かめてください）。'),15000);
+    G.joinTimer=setTimeout(()=>netFail('部屋が見つかりませんでした。コードを確かめてください（部屋を作った人がまだ待っているかも確かめてください）。2人ともページを読み込み直すと直ることもあります。'),15000);
   });
 }
 function maybeStart(){
@@ -1504,7 +1507,8 @@ function netPump(){
   if(G.myAction&&G.commitSent&&G.oppCommit&&!G.actSent){ m.a=G.myActStr; m.salt=G.actSalt; G.actSent=true; any=true; }
   if(G.oppAction&&!G.resSent){
     const a=G.oppAction;
-    m.res={qr:a.kind==='q'?evalNode(a.c,G.mySecret,G.N):null, gr:a.kind==='g'?a.g===G.mySecret:null, cnt:a.sp==='count'?popcount(G.mySecret):null};
+    if(a.sp==='count') G.cntSent=countHint(G.mySecret,G.N,Math.random);
+    m.res={qr:a.kind==='q'?evalNode(a.c,G.mySecret,G.N):null, gr:a.kind==='g'?a.g===G.mySecret:null, cnt:G.cntSent};
     G.resSent=true; any=true;
   }
   if(any) net.send(m);
@@ -1549,7 +1553,7 @@ function onMsg(m){
       if(m.res&&typeof m.res==='object'&&!G.oppRes){
         const r=m.res, my=G.myAction;
         const okQ=!(my&&my.kind==='q')||r.qr===0||r.qr===1;
-        const okC=!(my&&my.sp&&my.sp.kind==='count')||(Number.isInteger(r.cnt)&&r.cnt>=0&&r.cnt<=G.N);
+        const okC=!(my&&my.sp&&my.sp.kind==='count')||validCount(r.cnt,G.N);
         if(okQ&&okC) G.oppRes=r;
       }
       netPump(); renderAll(); tryResolve(); break;

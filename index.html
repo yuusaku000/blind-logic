@@ -283,6 +283,8 @@ h3{font-size:16px;color:var(--dim)}
 .sp-area.hidden{display:none}
 .sp-title{font-size:13px;color:#c9b3f0}
 .sp-row{display:flex;gap:8px;flex-wrap:wrap}
+.spn{font-size:13px;font-weight:400;color:#c9b3f0;white-space:nowrap}
+b .spn{margin-left:6px}
 .sp-help{font-size:13px;color:var(--dim);max-width:340px}
 .sp-swap{display:flex;gap:6px;flex-wrap:wrap;align-items:center;font-size:14px}
 .sptag{font-size:13px;color:#c9b3f0}
@@ -348,7 +350,7 @@ h3{font-size:16px;color:var(--dim)}
     <button class="btn" id="b-rand">ランダム</button>
     <div id="sp-pick-wrap">
       <h3 style="margin:8px 0 4px">特殊カードを 2 枚えらぶ</h3>
-      <p class="dim" style="margin:0 0 8px;font-size:14px">どれを選んだかは相手に秘密。1枚につき1回だけ使えます。</p>
+      <p class="dim" style="margin:0 0 8px;font-size:14px">どれを選んだかは相手に秘密。使える回数は、カードに書いてあります。</p>
       <div id="sp-pick" class="sp-pick"></div>
     </div>
     <button class="btn primary big" id="b-secret-ok">これで決定</button>
@@ -406,10 +408,10 @@ const BIN_GATES=['AND','OR','XOR','NAND','NOR','XNOR'];
 // 山札：かんたんなゲート（AND・OR・NOT）を多め、複雑なゲートは少なめ（約3割）
 const DECK_RECIPE = {AND:6, OR:6, NOT:4, XOR:2, NAND:2, NOR:2, XNOR:1};
 const SPECIALS = {
-  blind: {name:'目かくし',   icon:'🙈', short:'回路の1か所（ゲートか入力）を、相手には「？」で見せる', needQ:true},
-  mirror:{name:'ミラー遮断', icon:'🪞', short:'この回路の「自分の秘密での答え」を相手に見せない', needQ:true},
-  swap:  {name:'すり替え',   icon:'🔀', short:'自分の秘密のビット2つを入れ替える（場所は相手に秘密）', needQ:false},
-  count: {name:'カウント',   icon:'🔢', short:'相手の秘密の「1」の数が「3つの数のうちどれか」まで分かる', needQ:false},
+  blind: {name:'目かくし',   icon:'🙈', short:'回路の1か所（ゲートか入力）を、相手には「？」で見せる', needQ:true, uses:2},
+  mirror:{name:'答えかくし', icon:'🤐', short:'送った回路の「自分の秘密での答え」を、相手に見せない', needQ:true, uses:2},
+  swap:  {name:'すり替え',   icon:'🔀', short:'自分の秘密のビット2つを入れ替える（場所は相手に秘密）', needQ:false, uses:1},
+  count: {name:'カウント',   icon:'🔢', short:'相手の秘密の「1」の数が「3つの数のうちどれか」まで分かる', needQ:false, uses:1},
 };
 const VARS = 'ABCDEF';
 const DEFAULT_RULES = {N:4, hint:1, sp:true, hand:5, maxG:3};
@@ -483,7 +485,7 @@ function filterCands(N,checks,excludes){
   return out;
 }
 // viewer（'me'/'opp'）から見た、target（'me'/'opp'）の秘密の候補。記録を順に追って絞る
-// 記録の q: rMe/rOpp＝それぞれの秘密での答え、hide＝目かくしの場所、mirror＝ミラー遮断
+// 記録の q: rMe/rOpp＝それぞれの秘密での答え、hide＝目かくしの場所、mirror＝答えかくし
 function knowledge(N,log,target,viewer){
   let K=Array.from({length:1<<N},(_,s)=>s);
   for(const e of log){
@@ -519,6 +521,16 @@ function leakOf(c,cands,secret,N){
   for(const s of cands) if(evalNode(c,s,N)===r) k++;
   return k>0 ? Math.log2(cands.length/k) : 0;
 }
+// 目かくしするなら、どこを隠すといちばん漏れが少ないか
+function bestHide(c,cands,secret,N){
+  const r=evalNode(c,secret,N); let best=null;
+  for(const path of hidePaths(c)){
+    const cs=expandHidden(c,path,N), k=cands.filter(s=>cs.some(x=>evalNode(x,s,N)===r)).length;
+    const leak=k>0?Math.log2(cands.length/k):0;
+    if(!best||leak<best.leak) best={path,leak};
+  }
+  return best;
+}
 function isConstant(c,N){ const v=evalNode(c,0,N); for(let s=1;s<(1<<N);s++) if(evalNode(c,s,N)!==v) return false; return true; }
 function shuffle(a,rng){ a=a.slice(); for(let i=a.length-1;i>0;i--){ const j=Math.floor(rng()*(i+1)); [a[i],a[j]]=[a[j],a[i]]; } return a; }
 function makeDeck(rng){ const d=[]; for(const g in DECK_RECIPE) for(let i=0;i<DECK_RECIPE[g];i++) d.push(g); return shuffle(d,rng); }
@@ -540,6 +552,7 @@ function randomCircuit(hand,N,maxG,rng){
 // 返り値：{type:'query'|'guess'|'pass', circuit, guess, sp:{kind, hide, pair}}
 function aiChoose({N,hand,secret,candOpp,candMe,level,rng,maxG,specials=[]}){
   const pick=a=>a[Math.floor(rng()*a.length)];
+  const has=k=>specials.includes(k);
   let act=null;
   if(candOpp.length===1) act={type:'guess', guess:candOpp[0]};
   else if(level==='easy'){
@@ -552,25 +565,32 @@ function aiChoose({N,hand,secret,candOpp,candMe,level,rng,maxG,specials=[]}){
   if(!act){
     const M={easy:20, normal:300, hard:1500}[level]||300;
     const lam={easy:0, normal:0.6, hard:1.0}[level] ?? 0.6;
-    let best=null, bs=-1e9, bestL=0;
+    let best=null, bs=-1e9, bestL=0, open=null, os=-1e9;   // open：漏れを気にしないときに一番よい回路
     for(let i=0;i<M;i++){
       const c=randomCircuit(hand,N,maxG,rng); if(!c) break;
       const H=splitInfo(c,candOpp,N).H, L=leakOf(c,candMe,secret,N);
+      const o=H-0.08*countGates(c); if(o>os){ os=o; open=c; }
       let sc=H-lam*L-0.08*countGates(c);   // カードは毎ラウンド1枚しか増えないので節約する
       if(level==='easy') sc+=rng()*0.9;
       if(sc>bs){ bs=sc; best=c; bestL=L; }
     }
     if(best&&splitInfo(best,candOpp,N).H>0) act={type:'query', circuit:best, leak:bestL};
     else act = candOpp.length<=4 ? {type:'guess', guess:pick(candOpp)} : {type:'pass'};
+    // 隠すカードがあれば、漏れを気にせず「よく絞れる回路」を送り、カードで漏れを防ぐ
+    if(act.type==='query'&&level!=='easy'&&(has('mirror')||has('blind'))&&os-bs>=0.3){
+      let sp=null, rest=0;
+      if(has('mirror')) sp={kind:'mirror'};
+      else{ const h=bestHide(open,candMe,secret,N); if(h){ sp={kind:'blind', hide:h.path}; rest=h.leak; } }
+      if(sp&&os-lam*rest-bs>=0.3) act={type:'query', circuit:open, leak:0, sp};
+    }
   }
   // 特殊カード（1ラウンドに1枚まで）
-  const has=k=>specials.includes(k);
-  if(level!=='easy'||rng()<0.35){
+  if(!act.sp&&(level!=='easy'||rng()<0.35)){
     const diff=[]; for(let i=0;i<N;i++) for(let j=i+1;j<N;j++) if(bitOf(secret,i,N)!==bitOf(secret,j,N)) diff.push([i,j]);
     if(has('swap')&&candMe.length<=4&&diff.length) act.sp={kind:'swap', pair:pick(diff)};
     else if(has('count')&&candOpp.length>=6) act.sp={kind:'count'};
     else if(act.type==='query'&&has('mirror')&&act.leak>=0.6) act.sp={kind:'mirror'};
-    else if(act.type==='query'&&has('blind')&&act.leak>=0.4){ const hp=hidePaths(act.circuit); if(hp.length) act.sp={kind:'blind', hide:pick(hp)}; }
+    else if(act.type==='query'&&has('blind')&&act.leak>=0.4){ const h=bestHide(act.circuit,candMe,secret,N); if(h) act.sp={kind:'blind', hide:h.path}; }
   }
   return act;
 }
@@ -666,7 +686,7 @@ function newGame(mode,rules){
      build:{t:'empty'}, active:[], me:null, cpu:null, round:0, lastRound:null, viewRound:false,
      myReady:false, oppReady:false, oppHash:null, salt:null, oppSecret:null, verified:null,
      wantAgain:false, oppWantAgain:false, leaving:false, cpuTimer:null, joinTimer:null, netQueue:[],
-     spPick:[], spLeft:[], oppSpLeft:0, armed:null, hide:null, swapSel:[]};
+     spPick:[], spLeft:[], oppSpUsed:[], armed:null, hide:null, swapSel:[]};
 }
 function setRules(R){ G.rules=R; G.N=R.N; G.hint=R.hint; }
 function newCards(){ const p={deck:makeDeck(Math.random).map(g=>({id:cardSeq++, g})), hand:[], discard:[]}; for(let i=0;i<G.rules.hand;i++) draw1(p); return p; }
@@ -681,7 +701,10 @@ function candMe(){ return knowledge(G.N,G.log,'me','opp'); }
 function canAct(){ return !!(G && G.me && !G.over && !G.myAction && !G.viewRound); }
 function oppName(){ return G.mode==='cpu' ? `CPU（${LEVEL_NAME[G.cpu.level]}）` : '相手'; }
 function maxG(){ return G.rules.maxG; }
-function oppSpLeftNum(){ return G.mode==='cpu' ? (G.cpu.spLeft||[]).length : G.oppSpLeft; }
+// えらんだ特殊カードを、使える回数ぶんならべる（例：['blind','blind','swap']）
+function spStock(pick){ return pick.flatMap(k=>Array(SPECIALS[k].uses).fill(k)); }
+// 相手が公開済みのラウンドで特殊カードを使った回数（残り回数を出すと、何を選んだか分かってしまうため）
+function oppSpCount(){ return G.log.filter(e=>e.by==='opp'&&(e.hide||e.mirror||e.kind==='cnt'||e.kind==='swap')).length; }
 
 // ---------- 回路の組み立て ----------
 function getAt(path){ return getNode(G.build,path); }
@@ -723,7 +746,7 @@ function renderSecret(){
   const locked=G.myReady, sp=G.rules.sp;
   $('#secret-lamps').innerHTML=bitsHtml(G.mySecret,G.N,{btn:!locked,cls:'lg'});
   $('#sp-pick-wrap').classList.toggle('hidden',!sp);
-  if(sp) $('#sp-pick').innerHTML=Object.keys(SPECIALS).map(k=>`<button class="spcard ${G.spPick.includes(k)?'sel':''}" data-sp="${k}" ${locked?'disabled':''} aria-pressed="${G.spPick.includes(k)}"><span class="spi">${SPECIALS[k].icon}</span><b>${SPECIALS[k].name}</b><span class="sps">${SPECIALS[k].short}</span></button>`).join('');
+  if(sp) $('#sp-pick').innerHTML=Object.keys(SPECIALS).map(k=>`<button class="spcard ${G.spPick.includes(k)?'sel':''}" data-sp="${k}" ${locked?'disabled':''} aria-pressed="${G.spPick.includes(k)}"><span class="spi">${SPECIALS[k].icon}</span><b>${SPECIALS[k].name}<span class="spn">${SPECIALS[k].uses}回使える</span></b><span class="sps">${SPECIALS[k].short}</span></button>`).join('');
   $('#b-rand').disabled=locked;
   $('#b-secret-ok').disabled=locked||(sp&&G.spPick.length!==2);
   let st='';
@@ -767,8 +790,8 @@ function beginMatch(){
   G.log=[]; G.over=false; G.oppSecret=null; G.verified=null; G.winner=null;
   G.wantAgain=false; G.oppWantAgain=false;
   G.me=newCards();
-  if(G.mode==='cpu'){ G.cpu.cards=newCards(); G.cpu.spLeft=[...G.cpu.sp]; }
-  G.spLeft=G.rules.sp?[...G.spPick]:[]; G.oppSpLeft=G.rules.sp?2:0; G.oppSpUsed=[];
+  if(G.mode==='cpu'){ G.cpu.cards=newCards(); G.cpu.spLeft=spStock(G.cpu.sp); }
+  G.spLeft=G.rules.sp?spStock(G.spPick):[]; G.oppSpUsed=[];
   G.round=0; G.lastRound=null; G.viewRound=false; G.netQueue=G.netQueue||[];
   show('scr-game');
   toast('ラウンド 1：2人同時に行動を選びます',1800);
@@ -818,7 +841,7 @@ function submitAction(act){
   G.armed=null; G.hide=null; G.swapSel=[];
   G.myAction=act;
   if(G.mode==='net'){
-    // 相手に送る中身（すり替えの場所は送らない／ミラー遮断なら自分の答えは送らない）
+    // 相手に送る中身（すり替えの場所は送らない／答えかくしなら自分の答えは送らない）
     const pub={kind:act.kind};
     if(act.kind==='q'){ pub.c=act.c; if(!(act.sp&&act.sp.kind==='mirror')) pub.r=act.r; }
     if(act.kind==='g') pub.g=act.g;
@@ -856,7 +879,6 @@ function tryResolve(){
   // すり替え（ラウンドの最後に効く）
   if(mySp==='swap'){ const [i,j]=my.sp.pair; G.mySecret=swapBits(G.mySecret,i,j,G.N); G.mySwaps.push({round:R,i,j}); E.push({kind:'swap', by:'me', pair:[i,j], round:R}); }
   if(opSp==='swap'){ if(cpu){ const [i,j]=op.pair; G.cpu.secret=swapBits(G.cpu.secret,i,j,G.N); } E.push({kind:'swap', by:'opp', round:R}); }
-  if(opSp&&!cpu) G.oppSpLeft=Math.max(0,G.oppSpLeft-1);
   G.log.push(...E);
   G.lastRound={round:R, entries:E, fresh:true};
   if(meOk) G.oppSecret=my.g;
@@ -1000,7 +1022,7 @@ function renderHud(){
   $('#me-lamps').innerHTML=bitsHtml(G.mySecret,G.N);
   const os=[], ms=[];
   if(G.hint>=1){ os.push(`あなたの推理：候補 ${candOpp().length} / ${total}`); ms.push(`相手から見た候補 ${candMe().length} / ${total}`); }
-  if(G.rules.sp){ os.push(`特殊カード 残り ${oppSpLeftNum()} 枚`); ms.push(`特殊カード 残り ${G.spLeft.length} 枚`); }
+  if(G.rules.sp){ os.push(`特殊カード ${oppSpCount()} 回使用`); ms.push(`特殊カード 残り ${G.spLeft.length} 回`); }
   $('#opp-sub').textContent=os.join('　');
   $('#me-sub').textContent=ms.join('　');
   $('#pl-me').classList.toggle('turnnow', canAct());
@@ -1041,7 +1063,7 @@ function entryHtml(e,fresh){
   if(e.kind==='q'){
     const tags=[];
     if(e.hide) tags.push(isMe?'🙈 目かくし（相手には「？」）':'🙈 目かくし');
-    if(e.mirror) tags.push('🪞 ミラー遮断');
+    if(e.mirror) tags.push('🤐 答えかくし');
     const oppCap = (e.mirror&&!isMe) ? '<small class="dim">見えない</small>' : '';
     const meCap = (e.mirror&&isMe) ? '<small class="dim">相手には見えていない</small>' : '';
     return `<div class="entry ${e.by}"><b>${who}の回路</b>
@@ -1075,7 +1097,7 @@ function renderBoard(){
     if(done){
       const rMe=evalNode(G.build,G.mySecret,G.N);
       prev+= arm==='mirror'
-        ? `<div class="line">あなたの秘密で通すと → ${lamp(rMe,'sm')} <span class="spline">（🪞 ミラー遮断：この答えは相手に見えません）</span></div>`
+        ? `<div class="line">あなたの秘密で通すと → ${lamp(rMe,'sm')} <span class="spline">（🤐 答えかくし：この答えは相手に見えません）</span></div>`
         : `<div class="line">あなたの秘密で通すと → ${lamp(rMe,'sm')} <span class="dim">（この答えは相手にも見えます）</span></div>`;
       if(isConstant(G.build,G.N)) prev+=`<div class="line warnline">⚠ この回路は、どんな秘密でも答えが同じです。何も分かりません。</div>`;
       if(G.hint>=2){
@@ -1134,7 +1156,7 @@ function renderSide(){
     const who=isMe?'<span class="who-me">あなた</span>':`<span class="who-opp">${oppName()}</span>`;
     const head=`R${e.round} ${who}`;
     if(e.kind==='q'){
-      const tags=(e.hide?' 🙈':'')+(e.mirror?' 🪞':'');
+      const tags=(e.hide?' 🙈':'')+(e.mirror?' 🤐':'');
       return `<li class="${e.by}">${head}：<code>${exprStr(e.circuit,e.hide,!isMe)}</code>${tags}
       <div class="res"><span>${oppName()}の秘密 ${lamp(e.rOpp,'sm')}</span><span>あなたの秘密 ${lamp(e.rMe,'sm')}</span></div></li>`;
     }
@@ -1163,8 +1185,8 @@ function renderSpecials(){
   if(!G.rules.sp){ el.innerHTML=''; el.classList.add('hidden'); return; }
   el.classList.remove('hidden');
   const act=canAct();
-  let h=`<div class="sp-title">特殊カード <span class="dim">（1ラウンド1枚まで）</span></div><div class="sp-row">`;
-  h+= G.spLeft.length ? G.spLeft.map(k=>`<button class="spcard mini ${G.armed===k?'sel':''}" data-arm="${k}" ${act?'':'disabled'} aria-pressed="${G.armed===k}" title="${SPECIALS[k].short}"><span class="spi">${SPECIALS[k].icon}</span><b>${SPECIALS[k].name}</b></button>`).join('') : '<span class="dim">使い切りました</span>';
+  let h=`<div class="sp-title">特殊カード <span class="dim">（1ラウンドに1回まで）</span></div><div class="sp-row">`;
+  h+= G.spLeft.length ? [...new Set(G.spLeft)].map(k=>`<button class="spcard mini ${G.armed===k?'sel':''}" data-arm="${k}" ${act?'':'disabled'} aria-pressed="${G.armed===k}" title="${SPECIALS[k].short}"><span class="spi">${SPECIALS[k].icon}</span><b>${SPECIALS[k].name}</b><span class="spn">あと${G.spLeft.filter(x=>x===k).length}回</span></button>`).join('') : '<span class="dim">使い切りました</span>';
   h+='</div>';
   if(G.armed&&act){
     h+=`<div class="sp-help">${SPECIALS[G.armed].short}。${SPECIALS[G.armed].needQ?'回路を送るときに使われます。':'回路・答え・パスのどれといっしょでも使えます。'}</div>`;
@@ -1338,16 +1360,16 @@ function guideSlides(){
       <div class="g-say"><b>コツ2：自分の秘密は、自分だけが知っている</b><br>
         あなたの B が ${lamp(0,'sm')} なら、<code>B AND C</code> のあなたの答えは、C に関係なく<b>必ず 0</b>。<br>→ 相手には、あなたの <b>C がバレない</b>。<b>相手には多く聞き、自分は漏らさない</b>回路を探そう。</div>
       <div class="g-say"><b>コツ3：相手の回路もヒントになる</b><br>相手が送った回路の答えからも、相手の秘密が分かります。右の「履歴」をよく見よう。</div>`},
-    {t:'特殊カード：1枚1回の切り札', h:`
+    {t:'特殊カード：ここぞで使う切り札', h:`
       <p style="text-align:center;margin:0">秘密を決めるときに、4種類から<b>2枚</b>えらんで持って始めます（何を選んだかは相手に秘密）。<br>
-        ラウンド中に下の紫のカードを押して準備し、行動といっしょに提出します。<b>1ラウンドに1枚まで</b>。</p>
-      <div class="sp-pick" style="margin:0 auto">${Object.keys(SPECIALS).map(k=>`<div class="spcard" style="cursor:default"><span class="spi">${SPECIALS[k].icon}</span><b>${SPECIALS[k].name}</b><span class="sps">${SPECIALS[k].short}</span></div>`).join('')}</div>
+        ラウンド中に下の紫のカードを押して準備し、行動といっしょに提出します。<b>1ラウンドに1回まで</b>。</p>
+      <div class="sp-pick" style="margin:0 auto">${Object.keys(SPECIALS).map(k=>`<div class="spcard" style="cursor:default"><span class="spi">${SPECIALS[k].icon}</span><b>${SPECIALS[k].name}<span class="spn">${SPECIALS[k].uses}回使える</span></b><span class="sps">${SPECIALS[k].short}</span></div>`).join('')}</div>
       <div class="g-fig">
         ${treeWithOut(GT('AND',V(0),V(1)),{edit:false,hide:[1],mask:true,N:4},'出力')}
         <div style="max-width:330px"><p style="margin:0"><b>🙈 目かくしの例</b>：<code>A AND B</code> の B を隠すと、相手には <code>A AND ？</code> と見えます。<br>
           ？に入りうるもの全部を考えないといけないので、<b>あなたの秘密がバレにくく</b>なります。</p></div>
       </div>
-      <p class="g-cap">🪞 ミラー遮断：あなたの秘密での答えが「？」になる ／ 🔀 すり替え：ラウンドの最後に、自分の秘密の2ビットを入れ替える（相手には「どこかが入れ替わった」とだけ伝わる）／ 🔢 カウント：相手の秘密の 1 の数について「1・2・4 のどれか」のように、3つの数が出る（本当は1つ、残り2つはうそ）。どれも、使ったこと自体は相手に見えます。</p>`},
+      <p class="g-cap">🤐 答えかくし：送った回路の「あなたの秘密での答え」が、相手には「？」になる ／ 🔀 すり替え：ラウンドの最後に、自分の秘密の2ビットを入れ替える（相手には「どこかが入れ替わった」とだけ伝わる）／ 🔢 カウント：相手の秘密の 1 の数について「1・2・4 のどれか」のように、3つの数が出る（本当は1つ、残り2つはうそ）。どれも、使ったこと自体は相手に見えます。</p>`},
     {t:'答える・その他', h:`
       <div class="g-fig">
         <div style="display:flex;flex-direction:column;align-items:center;gap:10px">
@@ -1394,7 +1416,7 @@ document.addEventListener('keydown',e=>{
 // ---------- オンライン（ntfy.sh で中継） ----------
 // ブラウザ同士を直接つながず、ntfy.sh（HTTPS 443番）にメッセージを置いて受け渡す。
 // 学校などのネットでも通りやすい。ntfy.sh の決まり：1つのIPアドレスあたり1日250通まで。
-const RELAY_HTTP='https://ntfy.sh/', RELAY_WS='wss://ntfy.sh/', TOPIC_PREFIX='blindlogic-v3-';
+const RELAY_HTTP='https://ntfy.sh/', RELAY_WS='wss://ntfy.sh/', TOPIC_PREFIX='blindlogic-v4-';
 const net={
   ws:null, topic:'', code:'', isHost:false, me:'', peerId:null, lastId:null, closed:true, retry:0, q:Promise.resolve(), openTimer:null,
   open(code,onReady){
@@ -1486,7 +1508,9 @@ function maybeStart(){
 function validAction(a){
   if(!a||typeof a!=='object') return false;
   if(a.sp!=null){
-    if(!G.rules.sp||!Object.prototype.hasOwnProperty.call(SPECIALS,a.sp)||G.oppSpLeft<=0||(G.oppSpUsed||[]).includes(a.sp)) return false;
+    if(!G.rules.sp||!Object.prototype.hasOwnProperty.call(SPECIALS,a.sp)) return false;
+    // 1種類ごとの回数と、種類の数（2種類まで）を確かめる
+    if(G.oppSpUsed.filter(k=>k===a.sp).length>=SPECIALS[a.sp].uses||new Set([...G.oppSpUsed,a.sp]).size>2) return false;
     if(SPECIALS[a.sp].needQ&&a.kind!=='q') return false;
   }
   if(a.kind==='q'){
@@ -1547,7 +1571,7 @@ function onMsg(m){
         let a; try{ a=JSON.parse(m.a); }catch(e){ return; }
         if(!validAction(a)) return;
         if(a.kind==='q') a.c=cleanNode(a.c);
-        if(a.sp){ G.oppSpUsed=[...(G.oppSpUsed||[]), a.sp]; }
+        if(a.sp){ G.oppSpUsed.push(a.sp); }
         G.oppAction=a;
       }
       if(m.res&&typeof m.res==='object'&&!G.oppRes){

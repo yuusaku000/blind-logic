@@ -1413,63 +1413,83 @@ document.addEventListener('keydown',e=>{
   if(e.key==='ArrowLeft') $('#gd-prev').click();
 });
 
-// ---------- オンライン（ntfy.sh で中継） ----------
-// ブラウザ同士を直接つながず、ntfy.sh（HTTPS 443番）にメッセージを置いて受け渡す。
-// 学校などのネットでも通りやすい。ntfy.sh の決まり：1つのIPアドレスあたり1日250通まで。
-const RELAY_HTTP='https://ntfy.sh/', RELAY_WS='wss://ntfy.sh/', TOPIC_PREFIX='blindlogic-v4-';
+// ---------- オンライン（Firebase Realtime Database で中継） ----------
+// ブラウザ同士を直接つながず、Firebase（HTTPS 443番）の部屋にメッセージを置いて受け渡す。
+// FB_URL は自分の Firebase のアドレス（秘密の情報ではない）。書き込めるものは firebase-rules.json のルールで絞っている。
+const FB_URL='https://blind-logic-df588-default-rtdb.asia-southeast1.firebasedatabase.app';
+const ROOM_VER='v5-';   // 通信の中身を変えたら数字を上げる（古い版と混ざらないように）
 const net={
-  ws:null, topic:'', code:'', isHost:false, me:'', peerId:null, lastId:null, closed:true, retry:0, q:Promise.resolve(), openTimer:null,
-  open(code,onReady){
+  es:null, code:'', isHost:false, me:'', peerId:null, closed:true, seen:new Set(), n:0, lastN:0, errs:0, q:Promise.resolve(), openTimer:null,
+  url(code,tail=''){ return `${FB_URL}/rooms/${ROOM_VER}${code}${tail}.json`; },
+  async open(code,onReady){
     this.close();
-    this.code=code; this.topic=TOPIC_PREFIX+code; this.me=Math.random().toString(36).slice(2,10);
-    this.closed=false; this.peerId=null; this.lastId=null; this.retry=0; this.q=Promise.resolve();
-    clearTimeout(this.openTimer);
-    this.openTimer=setTimeout(()=>{ if(!this.ws||this.ws.readyState!==1) netFail('中継サーバー（ntfy.sh）につながりませんでした。インターネット接続を確かめてください。学校などのネットで止められている可能性もあります。'); },12000);
+    if(!FB_URL){ netFail('オンライン対戦は、いま準備中です。'); return; }
+    if(typeof EventSource==='undefined'){ netFail('このブラウザではオンライン対戦が使えません。'); return; }
+    this.code=code; this.me=Math.random().toString(36).slice(2,10);
+    this.closed=false; this.peerId=null; this.seen=new Set(); this.n=0; this.lastN=0; this.errs=0; this.q=Promise.resolve();
+    const me=this.me;
+    this.openTimer=setTimeout(()=>netFail('中継サーバー（Firebase）につながりませんでした。インターネット接続を確かめてください。学校などのネットで止められている可能性もあります。'),12000);
+    if(this.isHost) await this.clear(code);   // 同じコードの古い部屋が残っていたら消す
+    if(this.closed||this.me!==me) return;
     this.connect(onReady);
   },
   connect(onReady){
-    let ws;
-    try{ ws=new WebSocket(RELAY_WS+this.topic+'/ws'+(this.lastId?'?since='+encodeURIComponent(this.lastId):'')); }
-    catch(e){ netFail('このブラウザではオンライン対戦が使えません。'); return; }
-    this.ws=ws;
-    ws.onmessage=ev=>{
+    const es=new EventSource(this.url(this.code,'/m')); this.es=es;
+    const live=()=>!this.closed&&this.es===es;
+    es.addEventListener('put',ev=>{
+      if(!live()) return;
+      this.errs=0; clearTimeout(this.openTimer);
       let d; try{ d=JSON.parse(ev.data); }catch(e){ return; }
-      if(d.event==='open'){ clearTimeout(this.openTimer); this.retry=0; if(onReady){ const f=onReady; onReady=null; f(); } return; }
-      if(d.event!=='message') return;
-      this.lastId=d.id;
-      let m; try{ m=JSON.parse(d.message); }catch(e){ return; }
-      if(!m||typeof m!=='object'||m.v!==2||m.from===this.me) return;
-      if(this.peerId){ if(m.from!==this.peerId&&m.type!=='join') return; }
-      else if(!(this.isHost&&m.type==='join')&&!(m.type==='hello'&&m.to===this.me)) return;
-      onMsg(m);
-    };
-    ws.onclose=()=>{
-      if(this.closed||this.ws!==ws) return;
-      if(++this.retry>6){ netFail('中継サーバーとの接続が切れました。'); return; }
-      setTimeout(()=>{ if(!this.closed) this.connect(null); }, 800*this.retry);
+      if(!d) return;
+      const ready=onReady; onReady=null;
+      const items = d.path==='/' ? Object.entries(d.data||{}).sort((a,b)=>a[0]<b[0]?-1:1) : [[String(d.path).slice(1), d.data]];
+      for(const [id,x] of items){ if(!live()) return; this.receive(id,x); }
+      if(ready&&live()) ready();
+    });
+    es.addEventListener('cancel',()=>{ if(live()) netFail('中継サーバー（Firebase）に断られました。Firebase のルールの設定を確かめてください。'); });
+    es.onerror=()=>{   // 切れたときはブラウザが自動でつなぎ直す。届いていない分はそのとき届く
+      if(!live()) return;
+      if(++this.errs>8){ netFail('中継サーバー（Firebase）との接続が切れました。'); return; }
+      if(es.readyState===2) setTimeout(()=>{ if(live()) this.connect(onReady); }, 800*this.errs);
     };
   },
+  receive(id,x){
+    if(!x||typeof x!=='object'||this.seen.has(id)) return;
+    this.seen.add(id);
+    let m; try{ m=JSON.parse(x.b); }catch(e){ return; }
+    if(!m||typeof m!=='object'||m.v!==2||m.from===this.me) return;
+    if(this.peerId){ if(m.from!==this.peerId) return; }
+    else if(!(this.isHost&&m.type==='join')&&!(m.type==='hello'&&m.to===this.me)) return;
+    if(!(m.n>this.lastN)) return;   // 送り直しで同じものが2つ届いたとき
+    this.lastN=m.n;
+    onMsg(m);
+  },
+  pack(m){ return JSON.stringify({t:{'.sv':'timestamp'}, b:JSON.stringify({v:2, from:this.me, n:++this.n, ...m})}); },
   send(m){
     if(this.closed) return;
-    const body=JSON.stringify({v:2, from:this.me, ...m});
-    // 順番が入れかわらないよう、1通ずつ送る
+    const body=this.pack(m), me=this.me, url=this.url(this.code,'/m');
+    // 順番が入れかわらないよう、1通ずつ送る。届かなければ少し待って送り直す
     this.q=this.q.then(async()=>{
-      if(this.closed) return;
-      try{
-        const r=await fetch(RELAY_HTTP+this.topic,{method:'POST', body});
-        if(r.status===429) netFail('中継サービス（ntfy.sh）の回数制限に達しました。1つのネットから送れるのは1日250通までです。時間をおくか、明日また遊んでください。');
-        else if(!r.ok) netFail(`中継サーバーにメッセージを送れませんでした（${r.status}）。`);
-      }catch(e){ netFail('中継サーバーにメッセージを送れませんでした。インターネット接続を確かめてください。'); }
+      for(let i=0;;i++){
+        if(this.closed||this.me!==me) return;
+        let st=0;
+        try{ const r=await fetch(url,{method:'POST', body}); if(r.ok) return; st=r.status; }catch(e){}
+        if(st===401||st===403){ netFail('中継サーバー（Firebase）に断られました。Firebase のルールの設定を確かめてください。'); return; }
+        if(i>=3){ netFail(st ? `中継サーバー（Firebase）にメッセージを送れませんでした（番号 ${st}）。無料枠の上限に達した可能性もあります。` : '中継サーバー（Firebase）にメッセージを送れませんでした。インターネット接続が切れているか、このネットで止められている可能性があります。'); return; }
+        await new Promise(r=>setTimeout(r,600*(i+1)));
+      }
     });
   },
   bye(){
-    if(this.closed||!this.peerId) return;
-    const body=JSON.stringify({v:2, from:this.me, type:'bye'});
-    try{ navigator.sendBeacon(RELAY_HTTP+this.topic, body); }catch(e){}
+    if(this.closed) return;
+    if(!this.peerId){ if(this.isHost) this.clear(this.code); return; }
+    try{ navigator.sendBeacon(this.url(this.code,'/m'), this.pack({type:'bye'})); }catch(e){}
   },
+  // 使い終わった部屋を消す
+  clear(code){ return fetch(this.url(code),{method:'DELETE', keepalive:true}).catch(()=>{}); },
   close(){
     this.closed=true; clearTimeout(this.openTimer);
-    const ws=this.ws; this.ws=null; try{ ws&&ws.close(); }catch(e){}
+    const es=this.es; this.es=null; try{ es&&es.close(); }catch(e){}
     this.peerId=null;
   },
 };
@@ -1595,7 +1615,7 @@ function onMsg(m){
       else{ toast('相手がもう一度遊びたがっています'); if(!$('#modal').classList.contains('hidden')) showResult(); }
       break;
     case 'bye':
-      netFail('相手が対戦をやめました。'); break;
+      net.clear(net.code); netFail('相手が対戦をやめました。'); break;
   }
 }
 $('#b-copy').onclick=async()=>{ try{ await navigator.clipboard.writeText(net.code); toast('コピーしました'); }catch(e){ toast('コピーできませんでした'); } };
